@@ -1,0 +1,1008 @@
+--- src/App.tsx.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/App.tsx	2026-12-04 01:10:47.860866870 +0100
+@@ -1,17 +1,19 @@
+ import { useState } from "react";
+ import { useTranslation } from "react-i18next";
++import { ChallengeDialog, PresenceToasts } from "@/components/lobby";
+ import { BrandBar, Sidebar } from "@/components/sidebar";
+ import { UpdateNotice } from "@/components/updates";
+-import { useAppState, useControllerNav, useEvents, useLanguageSync, useNarrow } from "@/hooks";
++import { useAppState, useControllerNav, useEvents, useLanguageSync, useLobbyConnection, useNarrow } from "@/hooks";
+ import { cn, errorText } from "@/lib";
+-import { AboutPage, ExportPage, GamePage, LibraryPage, LogPage, ToolsPage } from "@/pages";
++import { AboutPage, AccountPage, ExportPage, GamePage, LibraryPage, LogPage, ToolsPage } from "@/pages";
+ import { useUi } from "@/stores";
+ 
+-const PAGES = { library: LibraryPage, game: GamePage, export: ExportPage, tools: ToolsPage, log: LogPage, about: AboutPage };
++const PAGES = { account: AccountPage, library: LibraryPage, game: GamePage, export: ExportPage, tools: ToolsPage, log: LogPage, about: AboutPage };
+ 
+ export function App() {
+   const { t } = useTranslation();
+   useEvents();
++  useLobbyConnection();
+   useLanguageSync();
+   useControllerNav();
+   const state = useAppState();
+@@ -37,6 +39,8 @@
+           {state.error ? <div className="text-destructive">{t("app.stateError", { error: errorText(state.error) })}</div> : <Page />}
+         </div>
+       </main>
++      <PresenceToasts />
++      <ChallengeDialog />
+     </div>
+   );
+ }
+--- src/components/sidebar/Sidebar.tsx.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/components/sidebar/Sidebar.tsx	2026-12-04 01:02:47.977585059 +0100
+@@ -1,17 +1,19 @@
+ import type { ReactNode } from "react";
+-import { Boxes, Gamepad2, Info, Library, ScrollText, Wrench } from "lucide-react";
++import { Boxes, Gamepad2, Globe, Info, Library, ScrollText, Wrench } from "lucide-react";
+ import { useTranslation } from "react-i18next";
+ import { Dot } from "@/components/sidebar/Dot";
+ import { NavItem } from "@/components/sidebar/NavItem";
+ import { useAppState, useNarrow } from "@/hooks";
+ import { cn } from "@/lib";
+-import { useUi, type Page } from "@/stores";
++import { useLobby, useUi, type Page } from "@/stores";
+ 
+ export function Sidebar() {
+   const { t } = useTranslation();
+   const { data } = useAppState();
+   const { page, gameId, go, menuHidden, menuPeek } = useUi();
+   const narrow = useNarrow();
++  const lobby = useLobby((s) => s.conn);
++  const signedIn = useLobby((s) => !!s.me);
+   const hidden = menuHidden && !menuPeek && !narrow; // upright, the rail stays
+   const at = (p: Page) => page === p;
+   // the Android app plays games built elsewhere: no exports or build tools there
+@@ -42,6 +44,15 @@
+       <div className={cn("flex h-full w-64 flex-col px-3 pb-4 max-md:w-16 max-md:px-2", data?.os === "macos" ? "pt-11" : "pt-5")}>
+         <div className="mb-7 h-9 max-md:mb-5" /* BrandBar sits here */ />
+         <nav className="no-drag -mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto px-1">
++          {desktop && (
++            <NavItem
++              label={t("nav.online")}
++              icon={<Globe />}
++              active={at("account")}
++              onClick={() => go("account")}
++              badge={<Dot className={lobby === "online" && signedIn ? "bg-lime" : lobby === "connecting" ? "animate-pulse bg-amber" : "bg-muted-foreground/40"} />}
++            />
++          )}
+           <NavItem label={t("nav.library")} icon={<Library />} active={at("library")} onClick={() => go("library")} />
+           {data && data.games.length > 0 && (
+             <div className="mt-4 flex flex-col gap-0.5 max-md:hidden">
+--- src/hooks/index.ts.avant-lobby	2026-12-04 01:00:16.684608611 +0100
++++ src/hooks/index.ts	2026-12-04 01:00:08.392549804 +0100
+@@ -11,3 +11,4 @@
+ export * from "@/hooks/useRelease";
+ export * from "@/hooks/useReport";
+ export * from "@/hooks/useScanFolder";
++export * from "@/hooks/useLobbyConnection";
+--- src/hooks/useEvents.ts.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/hooks/useEvents.ts	2026-12-04 01:00:08.381309696 +0100
+@@ -5,7 +5,7 @@
+ import { listen } from "@/lib";
+ import { jobLabel } from "@/lib";
+ import type { JobEvent } from "@/lib";
+-import { useActivity } from "@/stores";
++import { useActivity, useLobby } from "@/stores";
+ 
+ /** A failed tool's message is a heading and its last output lines: the error is near the end. */
+ function errorSummary(message?: string) {
+@@ -30,9 +30,13 @@
+         }
+       }),
+       listen<{ job: string; line: string }>("job-log", (e) => onBuildLine(e.line)),
+-      listen<string>("game-output", onGameLine),
++      listen<string>("game-output", (line) => {
++        onGameLine(line);
++        useLobby.getState().onGameLine(line);
++      }),
+       listen<{ running: string | null; code?: number | null }>("game-state", (e) => {
+         qc.invalidateQueries({ queryKey: ["state"] });
++        useLobby.getState().onGameState(e.running);
+         if (!e.running && e.code) toast.error(t("jobs.gameStopped", { code: e.code }));
+       }),
+     ];
+--- src/i18n/locales/de.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/de.json	2026-12-04 01:10:47.868111668 +0100
+@@ -16,7 +16,8 @@
+     "export": "Export",
+     "tools": "Build-Tools",
+     "log": "Log",
+-    "about": "Info"
++    "about": "Info",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "Build",
+@@ -310,5 +311,70 @@
+     "viewRelease": "Release-Seite",
+     "noNotes": "Diese Version hat keine Notizen.",
+     "openFailed": "Die Release-Seite konnte nicht geöffnet werden."
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/en.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/en.json	2026-12-04 01:10:47.864131156 +0100
+@@ -16,7 +16,8 @@
+     "export": "Export",
+     "tools": "Build tools",
+     "log": "Log",
+-    "about": "About"
++    "about": "About",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "Build",
+@@ -310,5 +311,70 @@
+     "viewRelease": "Release page",
+     "noNotes": "This release has no notes.",
+     "openFailed": "Couldn't open the release page."
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/es.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/es.json	2026-12-04 01:10:47.867120870 +0100
+@@ -16,7 +16,8 @@
+     "export": "Exportar",
+     "tools": "Herramientas",
+     "log": "Registro",
+-    "about": "Acerca de"
++    "about": "Acerca de",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "Compilación",
+@@ -312,5 +313,70 @@
+     "viewRelease": "Página de la versión",
+     "noNotes": "Esta versión no tiene notas.",
+     "openFailed": "No se pudo abrir la página de la versión."
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/fr.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/fr.json	2026-12-04 01:10:47.871249013 +0100
+@@ -16,7 +16,8 @@
+     "export": "Exporter",
+     "tools": "Outils",
+     "log": "Journal",
+-    "about": "À propos"
++    "about": "À propos",
++    "online": "En ligne"
+   },
+   "jobs": {
+     "build": "Compilation",
+@@ -312,5 +313,70 @@
+     "viewRelease": "Page de la version",
+     "noNotes": "Cette version n'a pas de notes.",
+     "openFailed": "Impossible d'ouvrir la page de la version."
++  },
++  "account": {
++    "title": "Compte",
++    "login": "Connexion",
++    "loginText": "Un compte sur le serveur de vos amis : votre rang et vos résultats vous suivent sur chaque ordinateur.",
++    "pseudo": "Pseudo",
++    "password": "Mot de passe",
++    "signIn": "Se connecter",
++    "create": "Créer le compte",
++    "rules": "Pseudo : 3 à 16 lettres, chiffres, _ ou -. Mot de passe : 8 caractères minimum.",
++    "changeAvatar": "Changer",
++    "total": "{{wins}} victoires, {{losses}} défaites ({{pct}})",
++    "bestOn": "meilleur rang, sur {{game}}",
++    "perGame": "Rangs et résultats par jeu",
++    "noMatches": "Aucun match pour l'instant : défiez un joueur en ligne.",
++    "game": "Jeu",
++    "rank": "Rang",
++    "points": "Points",
++    "wins": "V",
++    "losses": "D",
++    "totalRow": "Total",
++    "recent": "Derniers matchs",
++    "won": "Gagné",
++    "lost": "Perdu",
++    "against": "contre {{pseudo}}, {{game}}",
++    "oldPassword": "Mot de passe actuel",
++    "newPassword": "Nouveau mot de passe",
++    "save": "Enregistrer",
++    "changePassword": "Changer le mot de passe",
++    "logout": "Se déconnecter",
++    "connected": "Connecté au lobby",
++    "connecting": "Connexion…",
++    "tailnetMissing": "x2-tailnet n'est pas installé avec le launcher",
++    "tailnetStarting": "Connexion au réseau…",
++    "tailnetError": "Le réseau est injoignable",
++    "lobbyUnreachable": "Le lobby est injoignable, nouvel essai…",
++    "back": "Retour",
++    "reconnect": "Se reconnecter",
++    "offline": "Hors ligne",
++    "offlineText": "Le lobby se connectera tout seul dès que le réseau sera là. Le jeu par IP directe marche toujours."
++  },
++  "lobby": {
++    "online_one": "{{count}} joueur en ligne",
++    "online_other": "{{count}} joueurs en ligne",
++    "nobody": "Personne d'autre n'est en ligne pour l'instant.",
++    "inMatch": "En match",
++    "available": "Disponible",
++    "noCommon": "Aucun jeu en commun",
++    "challenge": "Défier",
++    "challengeOn": "Défier sur {{game}}",
++    "isOnline": "est en ligne",
++    "declined": "a refusé votre défi",
++    "promoted": "Promotion : {{rank}} !",
++    "demoted": "Rétrogradation : {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "n'a pas répondu au défi",
++    "roundDisputed": "Manche non comptée : les deux joueurs ont annoncé des résultats différents",
++    "passwordChanged": "Mot de passe changé",
++    "challenged": "Défi !",
++    "challengeText": "{{pseudo}} vous défie sur {{game}}.",
++    "secondsLeft_one": "{{count}} seconde restante",
++    "secondsLeft_other": "{{count}} secondes restantes",
++    "decline": "Refuser",
++    "accept": "Accepter"
+   }
+ }
+--- src/i18n/locales/ja.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/ja.json	2026-12-04 01:10:47.870212985 +0100
+@@ -16,7 +16,8 @@
+     "export": "エクスポート",
+     "tools": "ビルドツール",
+     "log": "ログ",
+-    "about": "情報"
++    "about": "情報",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "ビルド",
+@@ -308,5 +309,70 @@
+     "viewRelease": "リリースページ",
+     "noNotes": "このリリースにはノートがありません。",
+     "openFailed": "リリースページを開けませんでした。"
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/ko.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/ko.json	2026-12-04 01:10:47.863074857 +0100
+@@ -16,7 +16,8 @@
+     "export": "내보내기",
+     "tools": "빌드 도구",
+     "log": "로그",
+-    "about": "정보"
++    "about": "정보",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "빌드",
+@@ -308,5 +309,70 @@
+     "viewRelease": "릴리스 페이지",
+     "noNotes": "이 릴리스에는 노트가 없습니다.",
+     "openFailed": "릴리스 페이지를 열 수 없습니다."
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/pt-BR.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/pt-BR.json	2026-12-04 01:10:47.866159022 +0100
+@@ -16,7 +16,8 @@
+     "export": "Exportar",
+     "tools": "Ferramentas",
+     "log": "Log",
+-    "about": "Sobre"
++    "about": "Sobre",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "Compilação",
+@@ -312,5 +313,70 @@
+     "viewRelease": "Página da versão",
+     "noNotes": "Esta versão não tem notas.",
+     "openFailed": "Não foi possível abrir a página da versão."
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/pt-PT.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/pt-PT.json	2026-12-04 01:10:47.865166534 +0100
+@@ -16,7 +16,8 @@
+     "export": "Exportar",
+     "tools": "Ferramentas",
+     "log": "Registo",
+-    "about": "Acerca de"
++    "about": "Acerca de",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "Compilação",
+@@ -312,5 +313,70 @@
+     "viewRelease": "Página da versão",
+     "noNotes": "Esta versão não tem notas.",
+     "openFailed": "Não foi possível abrir a página da versão."
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/i18n/locales/zh-CN.json.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/i18n/locales/zh-CN.json	2026-12-04 01:10:47.869064706 +0100
+@@ -16,7 +16,8 @@
+     "export": "导出",
+     "tools": "构建工具",
+     "log": "日志",
+-    "about": "关于"
++    "about": "关于",
++    "online": "Online"
+   },
+   "jobs": {
+     "build": "构建",
+@@ -308,5 +309,70 @@
+     "viewRelease": "发布页面",
+     "noNotes": "此版本没有说明。",
+     "openFailed": "无法打开发布页面。"
++  },
++  "account": {
++    "title": "Account",
++    "login": "Log in",
++    "loginText": "An account on your friends' server: your rank and results follow you on every computer.",
++    "pseudo": "Name",
++    "password": "Password",
++    "signIn": "Log in",
++    "create": "Create the account",
++    "rules": "Name: 3 to 16 letters, digits, _ or -. Password: 8 characters or more.",
++    "changeAvatar": "Change",
++    "total": "{{wins}} wins, {{losses}} losses ({{pct}})",
++    "bestOn": "best rank, on {{game}}",
++    "perGame": "Ranks and results per game",
++    "noMatches": "No match yet: challenge a player online.",
++    "game": "Game",
++    "rank": "Rank",
++    "points": "Points",
++    "wins": "W",
++    "losses": "L",
++    "totalRow": "Total",
++    "recent": "Last matches",
++    "won": "Won",
++    "lost": "Lost",
++    "against": "against {{pseudo}}, {{game}}",
++    "oldPassword": "Current password",
++    "newPassword": "New password",
++    "save": "Save",
++    "changePassword": "Change the password",
++    "logout": "Log out",
++    "connected": "Connected to the lobby",
++    "connecting": "Connecting…",
++    "tailnetMissing": "x2-tailnet is not installed with the launcher",
++    "tailnetStarting": "Joining the network…",
++    "tailnetError": "The network can't be reached",
++    "lobbyUnreachable": "The lobby can't be reached, trying again…",
++    "back": "Back",
++    "reconnect": "Reconnect",
++    "offline": "Offline",
++    "offlineText": "The lobby will connect by itself as soon as the network is there. Games over a direct IP still work."
++  },
++  "lobby": {
++    "online_one": "{{count}} player online",
++    "online_other": "{{count}} players online",
++    "nobody": "Nobody else is online for now.",
++    "inMatch": "In a match",
++    "available": "Available",
++    "noCommon": "No game in common",
++    "challenge": "Challenge",
++    "challengeOn": "Challenge on {{game}}",
++    "isOnline": "is online",
++    "declined": "declined your challenge",
++    "promoted": "Promoted: {{rank}}!",
++    "demoted": "Demoted: {{rank}}",
++    "roundWon": "+{{delta}} points ({{rank}})",
++    "roundLost": "-{{delta}} points ({{rank}})",
++    "challengeExpired": "didn't answer the challenge",
++    "roundDisputed": "Round not counted: both players claimed different results",
++    "passwordChanged": "Password changed",
++    "challenged": "Challenge!",
++    "challengeText": "{{pseudo}} challenges you on {{game}}.",
++    "secondsLeft_one": "{{count}} second left",
++    "secondsLeft_other": "{{count}} seconds left",
++    "decline": "Decline",
++    "accept": "Accept"
+   }
+ }
+--- src/lib/api.ts.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/lib/api.ts	2026-12-04 00:59:24.427359248 +0100
+@@ -28,6 +28,13 @@
+   cancelJob: () => call<void>("cancel_job"),
+   deleteBuilds: (id: string) => call<void>("delete_builds", { id }),
+   launch: (id: string) => call<void>("launch", { id }),
++  /** A lobby match: the game with the match's environment over its settings (nothing saved). */
++  launchMatch: (id: string, env: Record<string, string>) => call<void>("launch_match", { id, env }),
++  /** x2-tailnet (the built-in Tailscale node): starting, running (with its address), error or missing. */
++  tailnetStatus: () => call<{ state: "starting" | "running" | "error" | "missing"; ip?: string; error?: string }>("tailnet_status"),
++  tailnetPeer: (ip: string) => call<void>("tailnet_peer", { ip }),
++  /** A 64 × 64 RGBA avatar for the game's banner; returns its path. */
++  writeAvatar: (name: string, rgba: number[]) => call<string>("write_avatar", { name, rgba }),
+   stop: () => call<void>("stop"),
+   /** The next controller button pressed (X2_PAD name), or null when cancelled. */
+   readPad: () => call<string | null>("read_pad"),
+--- src/lib/mockApi.ts.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/lib/mockApi.ts	2026-12-04 00:59:24.427695241 +0100
+@@ -79,6 +79,8 @@
+     if (g) g.settings = args?.settings as GameSettings;
+   }
+   if (cmd === "scan_folder") return [{ id: "kof13", title: "The King of Fighters XIII", new: false }, { id: "bbct", title: "BlazBlue: Calamity Trigger", new: true }];
++  if (cmd === "tailnet_status") return { state: "running", ip: "100.64.0.1", error: "" };
++  if (cmd === "write_avatar") return `/mock/avatars/${args?.name as string}.rgba`;
+   if (cmd === "read_pad") return new Promise((done) => setTimeout(() => done("north"), 800)); // a button pressed
+   return null;
+ }
+--- src/pages/index.ts.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/pages/index.ts	2026-12-04 01:02:47.948068230 +0100
+@@ -1,3 +1,4 @@
++export * from "@/pages/account";
+ export * from "@/pages/about";
+ export * from "@/pages/export";
+ export * from "@/pages/game";
+--- src/stores/index.ts.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/stores/index.ts	2026-12-04 01:00:08.381178685 +0100
+@@ -1,2 +1,3 @@
+ export * from "@/stores/activity";
+ export * from "@/stores/ui";
++export * from "@/stores/lobby";
+--- src/stores/ui.ts.avant-lobby	2026-12-01 14:17:20.000000000 +0100
++++ src/stores/ui.ts	2026-12-04 01:03:40.910618333 +0100
+@@ -1,6 +1,6 @@
+ import { create } from "zustand";
+ 
+-export type Page = "library" | "game" | "export" | "tools" | "log" | "about";
++export type Page = "account" | "library" | "game" | "export" | "tools" | "log" | "about";
+ 
+ interface Ui {
+   page: Page;
+@@ -16,7 +16,7 @@
+ 
+ // "#tools", "#game:kof13": open on that page (screenshots of the browser preview)
+ const [hashPage, hashGame] = (typeof location !== "undefined" ? location.hash.slice(1) : "").split(":");
+-const PAGES: Page[] = ["library", "game", "export", "tools", "log", "about"];
++const PAGES: Page[] = ["account", "library", "game", "export", "tools", "log", "about"];
+ const MENU_KEY = "x2.menuHidden";
+ const stored = (() => {
+   try {
+--- src-tauri/src/lib.rs.avant-lobby	2026-12-02 14:07:46.974410825 +0100
++++ src-tauri/src/lib.rs	2026-12-04 00:56:03.525693161 +0100
+@@ -9,6 +9,7 @@
+ pub mod games;
+ pub mod kit;
+ pub mod recomp;
++pub mod tailnet;
+ pub mod toolchain;
+ pub mod updates;
+ 
+@@ -355,12 +356,42 @@
+         android::play(&entry.path)
+     }
+     #[cfg(not(target_os = "android"))]
+-    launch_desktop(app, &state, &config, entry, id)
++    launch_desktop(app, &state, &config, entry, id, &Default::default())
++}
++
++/// Un match du lobby : le jeu lancé avec l'environnement du match par-dessus ses réglages (rien n'est
++/// enregistré).
++#[tauri::command]
++fn launch_match(app: AppHandle, state: State<AppState>, id: String, env: std::collections::HashMap<String, String>) -> Result<()> {
++    let config = state.config()?;
++    let entry = config.game(&id).ok_or("This game is not in the library.")?.clone();
++    #[cfg(target_os = "android")]
++    {
++        let _ = (app, entry, env);
++        Err("Online matches are not available on Android.".into())
++    }
++    #[cfg(not(target_os = "android"))]
++    launch_desktop(app, &state, &config, entry, id, &env)
++}
++
++#[tauri::command]
++fn tailnet_status(tailnet: State<tailnet::Tailnet>) -> Value {
++    tailnet.status()
++}
++
++#[tauri::command]
++fn tailnet_peer(ip: String) -> Result<()> {
++    tailnet::set_peer(&ip)
++}
++
++#[tauri::command]
++fn write_avatar(state: State<AppState>, name: String, rgba: Vec<u8>) -> Result<String> {
++    tailnet::write_avatar_to(&state.data.join("avatars"), &name, &rgba).map(|p| p.to_string_lossy().into_owned())
+ }
+ 
+ /// The desktop: x2-player with the game's library, its output passed on as events.
+ #[cfg(not(target_os = "android"))]
+-fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: GameEntry, id: String) -> Result<()> {
++fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: GameEntry, id: String, extra: &std::collections::HashMap<String, String>) -> Result<()> {
+     let (_, exe) = game_and_exe(config, &id)?;
+     let player = state.kit()?.player.clone().ok_or("No x2-player for this computer.")?;
+     if recomp::library_status(&state.data, state.kit.as_ref(), Some(&exe)).state != "ready" {
+@@ -371,6 +402,7 @@
+         return Err("A game is already running.".into());
+     }
+     let (env, args) = entry.settings.launch();
++    let env = tailnet::merge_env(env, extra);
+     let mut cmd = Command::new(&player);
+     cmd.arg(&entry.path)
+         .arg("--game-lib")
+@@ -451,6 +483,10 @@
+             std::fs::create_dir_all(&data)?;
+             let kit = kit::find(app.path().resource_dir().ok());
+             let config = Config::load(&config::path(&data));
++            let tn = tailnet::Tailnet::default();
++            #[cfg(not(target_os = "android"))]
++            tn.start(&data);
++            app.manage(tn);
+             app.manage(AppState { data, kit, config: Mutex::new(config), jobs: Default::default(), running: Default::default() });
+             Ok(())
+         })
+@@ -469,6 +505,10 @@
+             cancel_job,
+             delete_builds,
+             launch,
++            launch_match,
++            tailnet_status,
++            tailnet_peer,
++            write_avatar,
+             stop,
+             read_pad,
+             save_language,
+@@ -481,6 +521,9 @@
+         ])
+         .on_window_event(|window, event| {
+             if let tauri::WindowEvent::Destroyed = event {
++                if let Some(tn) = window.app_handle().try_state::<tailnet::Tailnet>() {
++                    tn.stop();
++                }
+                 if let Some(state) = window.app_handle().try_state::<AppState>() {
+                     state.jobs.cancel();
+                     if let Ok(mut r) = state.running.lock() {

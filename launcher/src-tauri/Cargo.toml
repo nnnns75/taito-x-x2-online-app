@@ -1,0 +1,35 @@
+[package]
+name = "typex2-launcher"
+version = "0.8.0"
+edition = "2021"
+description = "Launcher and build tool for typex2-recomp"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "typex2_launcher_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sha1 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+semver = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+# the update check's root certificates (reqwest's platform verifier needs Java-side setup there)
+webpki-root-certs = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

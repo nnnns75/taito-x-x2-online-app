@@ -1,0 +1,31 @@
+Type X Recomp — jeu en ligne avec le lobby (Windows)
+=====================================================
+
+Ce paquet s'ajoute à une installation Windows de Type X Recomp 0.7.6 qui marche déjà.
+
+Installation
+1. Fermez le launcher.
+2. Dans le dossier d'installation de Type X Recomp (là où se trouve typex2-launcher.exe) :
+   - gardez une copie de l'ancien typex2-launcher.exe (renommez-le typex2-launcher.exe.ancien) ;
+   - copiez ici typex2-launcher.exe, x2-tailnet.exe et, s'il y en a, les fichiers .dll livrés
+     avec le launcher.
+3. Dossier kit\bin (à côté de x2-player.exe) :
+   - si libz-x2.dll n'y est pas encore (pas de correctif réseau jusqu'ici), renommez d'abord
+     l'actuelle libz-1.dll en libz-x2.dll : c'est la vraie zlib, le correctif la charge ;
+   - puis copiez la libz-1.dll de ce paquet (elle remplace l'ancienne version du correctif).
+4. Relancez le launcher : une page « En ligne » apparaît en haut du menu.
+
+Utilisation
+- Page En ligne : créez votre compte (pseudo, mot de passe), ajoutez un avatar.
+- Les joueurs en ligne s'affichent avec une pastille verte ; une fenêtre apparaît quand l'un d'eux
+  se connecte.
+- « Défier » propose les jeux que vous avez tous les deux ; l'autre accepte, les deux jeux se lancent
+  et se connectent tout seuls.
+- Fin de combat : lue automatiquement pour Hyper Street Fighter II ; pour les autres jeux, chaque
+  joueur maintient L3 (j'ai gagné) ou R3 (j'ai perdu) une seconde. Si les deux ne sont pas d'accord,
+  la manche ne compte pas.
+- Rang et victoires/défaites par jeu : page En ligne.
+
+Réseau : x2-tailnet.exe relie le launcher au serveur du lobby par un réseau privé chiffré
+(Tailscale intégré). Rien à installer ni à ouvrir sur la box. Le pare-feu de Windows peut demander
+l'autorisation la première fois : acceptez pour les réseaux privés.

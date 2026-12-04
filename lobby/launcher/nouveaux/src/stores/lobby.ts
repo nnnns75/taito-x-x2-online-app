@@ -1,0 +1,305 @@
+import { create } from "zustand";
+import { api, inTauri } from "@/lib/api";
+import { toAvatarDataUrl, toRgba64 } from "@/lib/lobby/avatar";
+import { matchEnv } from "@/lib/lobby/matchEnv";
+import { parseMatchLine } from "@/lib/lobby/matchLine";
+import type { ClientMsg, MatchMsg, Player, Profile, RoundResult, ServerMsg } from "@/lib/lobby/protocol";
+
+/** The online lobby (the server on the NAS, reached through x2-tailnet on 127.0.0.1:8765).
+ *  localStorage "x2lobby-url": another server (tests); "x2lobby-test": "peer,port" for a match
+ *  between two instances on one computer. */
+const TOKEN = "x2lobby-token";
+const RETRY_MS = 5000;
+const TOAST_MS = 5000;
+
+export type Conn = "offline" | "connecting" | "online";
+export interface Toast { id: number; kind: "online" | "declined" | "round" | "info"; pseudo?: string; avatarHash?: string | null; text?: string; round?: RoundResult }
+export interface Challenge { from: string; game: string; until: number }
+
+interface Lobby {
+  conn: Conn;
+  /** why the lobby can't be reached, or why we were disconnected */
+  reason: string;
+  /** the last error the server sent (login refused, invalid image…) */
+  error: string;
+  me: Profile | null;
+  players: Player[];
+  toasts: Toast[];
+  challenges: Challenge[];
+  match: MatchMsg | null;
+  /** avatars by hash (data: URLs) */
+  avatars: Record<string, string>;
+  /** profiles opened, by pseudo */
+  profiles: Record<string, Profile>;
+  viewing: string | null;
+  /** the games ready on this computer (sent to the server: challenges only on games both have) */
+  games: string[];
+  start: () => void;
+  setGames: (ids: string[]) => void;
+  login: (pseudo: string, password: string) => void;
+  register: (pseudo: string, password: string) => void;
+  logout: () => void;
+  reconnect: () => void;
+  challenge: (to: string, game: string) => void;
+  answer: (from: string, accept: boolean) => void;
+  setAvatar: (file: Blob) => Promise<void>;
+  setPassword: (old: string, neu: string) => void;
+  openProfile: (pseudo: string | null) => void;
+  avatarOf: (hash: string | null | undefined, pseudo: string) => string | null;
+  dismiss: (id: number) => void;
+  onGameLine: (line: string) => void;
+  onGameState: (running: string | null) => void;
+}
+
+let ws: WebSocket | null = null;
+let retry: ReturnType<typeof setTimeout> | null = null;
+let stopped = false; // kicked or logged out: no automatic reconnection
+let started = false;
+let toastSeq = 0;
+let tailnetIp = "";
+const wantedAvatars = new Map<string, string>(); // hash -> pseudo asked
+
+const send = (m: ClientMsg) => {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+};
+
+export const useLobby = create<Lobby>((set, get) => {
+  const toast = (t: Omit<Toast, "id">) => {
+    const id = ++toastSeq;
+    set((s) => ({ toasts: [...s.toasts, { ...t, id }].slice(-3) }));
+    setTimeout(() => get().dismiss(id), TOAST_MS);
+  };
+  const needAvatar = (pseudo: string, hash: string | null | undefined) => {
+    if (!hash || get().avatars[hash] || wantedAvatars.has(hash)) return;
+    wantedAvatars.set(hash, pseudo);
+    send({ type: "avatar", pseudo });
+  };
+
+  async function launchMatch(m: MatchMsg) {
+    const me = get().me;
+    if (!me) return;
+    const paths: { mine?: string; op?: string } = {};
+    try {
+      for (const [key, pseudo, hash] of [["mine", me.pseudo, me.avatarHash], ["op", m.opponent.pseudo, m.opponent.avatarHash]] as const) {
+        const data = hash ? get().avatars[hash] : null;
+        if (data) paths[key] = await api.writeAvatar(pseudo, await toRgba64(data));
+      }
+    } catch {
+      /* the banner simply has no avatar */
+    }
+    const test = localStorage.getItem("x2lobby-test")?.split(",");
+    try {
+      if (!test) await api.tailnetPeer(m.peer);
+      await api.launchMatch(m.game, matchEnv(m, me.pseudo, paths, test ? { peer: test[0], port: test[1] } : undefined));
+    } catch (e) {
+      toast({ kind: "info", text: String(e) });
+      send({ type: "match_end", match: m.match });
+      set({ match: null });
+    }
+  }
+
+  function onMessage(m: ServerMsg) {
+    switch (m.type) {
+      case "welcome":
+        localStorage.setItem(TOKEN, m.token);
+        set({ conn: "online", reason: "", error: "", me: m.profile });
+        needAvatar(m.pseudo, m.profile.avatarHash);
+        send({ type: "games", ids: get().games });
+        if (tailnetIp) send({ type: "tailnet", ip: tailnetIp });
+        return;
+      case "error":
+        if (!get().me && /Session/.test(m.message)) localStorage.removeItem(TOKEN);
+        set({ error: m.message });
+        return;
+      case "players":
+        set({ players: m.players });
+        m.players.forEach((p) => needAvatar(p.pseudo, p.avatarHash));
+        return;
+      case "online":
+        needAvatar(m.pseudo, m.avatarHash);
+        toast({ kind: "online", pseudo: m.pseudo, avatarHash: m.avatarHash });
+        return;
+      case "offline":
+        set((s) => ({ challenges: s.challenges.filter((c) => c.from !== m.pseudo) }));
+        return;
+      case "avatar":
+        if (m.data) {
+          const data = m.data;
+          for (const [hash, pseudo] of wantedAvatars)
+            if (pseudo === m.pseudo) {
+              wantedAvatars.delete(hash);
+              set((s) => ({ avatars: { ...s.avatars, [hash]: data } }));
+            }
+        }
+        return;
+      case "profile": {
+        const { type: _t, ...p } = m;
+        set((s) => ({ profiles: { ...s.profiles, [p.pseudo]: p }, me: s.me?.pseudo === p.pseudo ? p : s.me }));
+        needAvatar(p.pseudo, p.avatarHash);
+        return;
+      }
+      case "challenge":
+        set((s) => ({ challenges: [...s.challenges.filter((c) => c.from !== m.from), { from: m.from, game: m.game, until: Date.now() + m.expires }] }));
+        return;
+      case "challenge_gone":
+        if (m.from) set((s) => ({ challenges: s.challenges.filter((c) => c.from !== m.from) }));
+        if (m.to) toast({ kind: "info", pseudo: m.to, text: "challengeExpired" });
+        return;
+      case "declined":
+        toast({ kind: "declined", pseudo: m.by });
+        return;
+      case "match":
+        set((s) => ({ match: m, challenges: s.challenges.filter((c) => c.from !== m.opponent.pseudo) }));
+        void launchMatch(m);
+        return;
+      case "round":
+        if (m.state === "counted" && m.me) {
+          toast({ kind: "round", round: m.me });
+          const me = get().me;
+          if (me) send({ type: "profile", pseudo: me.pseudo });
+        } else toast({ kind: "info", text: "roundDisputed" });
+        return;
+      case "kicked":
+        stopped = true;
+        set({ conn: "offline", reason: m.reason, me: null, players: [], match: null });
+        return;
+      case "ok":
+        if (m.what === "password") toast({ kind: "info", text: "passwordChanged" });
+        return;
+    }
+  }
+
+  function connect(url: string) {
+    if (ws || stopped) return;
+    set({ conn: "connecting" });
+    const sock = new WebSocket(url);
+    ws = sock;
+    sock.onopen = () => {
+      const token = localStorage.getItem(TOKEN);
+      if (token) send({ type: "resume", token });
+      else set({ conn: "online" }); // reachable, waiting for a login
+    };
+    sock.onmessage = (e) => {
+      try {
+        onMessage(JSON.parse(e.data as string) as ServerMsg);
+      } catch {
+        /* ignore */
+      }
+    };
+    sock.onclose = () => {
+      ws = null;
+      const was = get().match;
+      set((s) => ({ conn: "offline", me: null, players: [], challenges: [], reason: stopped ? s.reason : "lobbyUnreachable", match: was }));
+      schedule();
+    };
+  }
+
+  async function tick() {
+    retry = null;
+    if (ws || stopped) return;
+    // the browser preview (npm run dev): ?lobby=ws://…&token=… for a server of tests
+    const q = inTauri ? null : new URLSearchParams(location.search);
+    if (q?.get("token") && !localStorage.getItem(TOKEN)) localStorage.setItem(TOKEN, q.get("token")!);
+    const override = localStorage.getItem("x2lobby-url") ?? q?.get("lobby") ?? null;
+    if (override) {
+      // a test server: the address on the network still goes to the server (challenges need it)
+      tailnetIp = await api.tailnetStatus().then((st) => st.ip ?? "", () => "");
+      return connect(override);
+    }
+    try {
+      const st = await api.tailnetStatus();
+      if (st.state === "running") {
+        tailnetIp = st.ip ?? "";
+        return connect("ws://127.0.0.1:8765");
+      }
+      set({ conn: "offline", reason: st.state === "missing" ? "tailnetMissing" : st.state === "error" ? st.error ?? "tailnetError" : "tailnetStarting" });
+    } catch (e) {
+      set({ conn: "offline", reason: String(e) });
+    }
+    schedule();
+  }
+  function schedule() {
+    if (!retry && !stopped) retry = setTimeout(() => void tick(), RETRY_MS);
+  }
+
+  return {
+    conn: "offline",
+    reason: "tailnetStarting",
+    error: "",
+    me: null,
+    players: [],
+    toasts: [],
+    challenges: [],
+    match: null,
+    avatars: {},
+    profiles: {},
+    viewing: null,
+    games: [],
+    start: () => {
+      if (started) return;
+      started = true;
+      void tick();
+    },
+    setGames: (ids) => {
+      if (ids.join() === get().games.join()) return;
+      set({ games: ids });
+      if (get().me) send({ type: "games", ids });
+    },
+    login: (pseudo, password) => {
+      set({ error: "" });
+      send({ type: "login", pseudo, password });
+    },
+    register: (pseudo, password) => {
+      set({ error: "" });
+      send({ type: "register", pseudo, password });
+    },
+    logout: () => {
+      send({ type: "logout" });
+      localStorage.removeItem(TOKEN);
+      set({ me: null, players: [], challenges: [], viewing: null });
+    },
+    reconnect: () => {
+      stopped = false;
+      set({ reason: "" });
+      void tick();
+    },
+    challenge: (to, game) => send({ type: "challenge", to, game }),
+    answer: (from, accept) => {
+      send({ type: accept ? "accept" : "decline", from });
+      set((s) => ({ challenges: s.challenges.filter((c) => c.from !== from) }));
+    },
+    setAvatar: async (file) => {
+      try {
+        const data = await toAvatarDataUrl(file);
+        set({ error: "" });
+        send({ type: "set_avatar", data });
+      } catch (e) {
+        set({ error: e instanceof Error ? e.message : String(e) });
+      }
+    },
+    setPassword: (old, neu) => send({ type: "set_password", old, new: neu }),
+    openProfile: (pseudo) => {
+      set({ viewing: pseudo });
+      if (pseudo) send({ type: "profile", pseudo });
+    },
+    avatarOf: (hash, pseudo) => {
+      if (!hash) return null;
+      const a = get().avatars[hash];
+      if (!a) needAvatar(pseudo, hash);
+      return a ?? null;
+    },
+    dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+    onGameLine: (line) => {
+      const r = parseMatchLine(line);
+      const m = get().match;
+      if (r && m && r.match === m.match) send({ type: "result", match: r.match, round: r.round, won: r.won });
+    },
+    onGameState: (running) => {
+      const m = get().match;
+      if (running || !m) return;
+      send({ type: "match_end", match: m.match });
+      set({ match: null });
+      if (inTauri && !localStorage.getItem("x2lobby-test")) void api.tailnetPeer("").catch(() => {});
+    },
+  };
+});

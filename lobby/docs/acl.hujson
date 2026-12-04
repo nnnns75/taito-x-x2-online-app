@@ -1,0 +1,16 @@
+// Règles d'accès Tailscale pour le lobby Type X Recomp.
+// À coller dans https://login.tailscale.com/admin/acls/file (remplace tout le contenu).
+{
+	"tagOwners": {
+		"tag:x2player": ["autogroup:admin"], // appareils des joueurs (x2-tailnet, éphémères)
+		"tag:x2lobby":  ["autogroup:admin"], // le NAS
+	},
+	"grants": [
+		// tes propres appareils (connectés avec ton compte) gardent tous les accès
+		{"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
+		// les joueurs : le lobby, rien d'autre sur le NAS
+		{"src": ["tag:x2player"], "dst": ["tag:x2lobby"], "ip": ["tcp:8765"]},
+		// les joueurs entre eux : seulement le port des parties
+		{"src": ["tag:x2player"], "dst": ["tag:x2player"], "ip": ["udp:7200"]},
+	],
+}

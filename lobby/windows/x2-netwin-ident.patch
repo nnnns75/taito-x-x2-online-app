@@ -1,0 +1,17 @@
+--- x2-netwin.c.avant-ident	2026-12-04 13:10:17.959607627 +0100
++++ x2-netwin.c	2026-12-04 13:10:17.981590689 +0100
+@@ -577,8 +577,12 @@
+     u32 nfuncs = game ? *(const u32 *)((const u8 *)game + 8) : 0;
+     np_game = 2166136261u;
+     for (const char *s = id ? id : ""; *s; s++) np_game = (np_game ^ (u8)*s) * 16777619u;
+-    np_game = (np_game ^ nfuncs) * 16777619u;
+-    np_goketsuji = id && !scmp(id, "goketsuji") && nfuncs == 20749;
++    /* comme x2-utf8fix.c (Linux) : le nombre de fonctions dépend de la version du launcher, pas du jeu ;
++       seul Gouketsuji y mêle une valeur fixe (20749, compatibilité 0.7.6). Avant, Windows y mêlait le
++       vrai nombre : avec Linux, tous les autres jeux se voyaient « autre jeu » et attendaient sans fin. */
++    np_goketsuji = id && !scmp(id, "goketsuji");
++    (void)nfuncs;
++    np_game = (np_game ^ (np_goketsuji ? 20749u : 0u)) * 16777619u;
+     rk_init(id);
+     if (np_goketsuji) np_config_hash();
+     else xlog("[x2-net] jeu %s : hasard non synchronisé (prévu pour Gouketsuji), désynchronisation possible", id ? id : "?");

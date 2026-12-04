@@ -1,0 +1,97 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"net"
+	"testing"
+	"time"
+)
+
+func udp(t *testing.T) *net.UDPConn {
+	t.Helper()
+	c, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func recv(t *testing.T, c *net.UDPConn) ([]byte, net.Addr) {
+	t.Helper()
+	buf := make([]byte, 2048)
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, from, err := c.ReadFrom(buf)
+	if err != nil {
+		t.Fatalf("rien reçu : %v", err)
+	}
+	return buf[:n], from
+}
+
+func TestRelayUDPAllerRetour(t *testing.T) {
+	game, local, remote, peer := udp(t), udp(t), udp(t), udp(t)
+	go RelayUDP(local, remote, func() net.Addr { return peer.LocalAddr() }, game.LocalAddr().(*net.UDPAddr))
+
+	game.WriteTo([]byte("entrées J1"), local.LocalAddr())
+	got, _ := recv(t, peer)
+	if !bytes.Equal(got, []byte("entrées J1")) {
+		t.Fatalf("le pair a reçu %q", got)
+	}
+	peer.WriteTo([]byte("entrées J2"), remote.LocalAddr())
+	got, from := recv(t, game)
+	if !bytes.Equal(got, []byte("entrées J2")) {
+		t.Fatalf("le jeu a reçu %q", got)
+	}
+	if from.String() != local.LocalAddr().String() {
+		t.Fatalf("source vue par le jeu %v, attendu %v (son X2NET_PEER)", from, local.LocalAddr())
+	}
+}
+
+func TestRelayUDPSansPairJete(t *testing.T) {
+	game, local, remote, stranger := udp(t), udp(t), udp(t), udp(t)
+	go RelayUDP(local, remote, func() net.Addr { return nil }, game.LocalAddr().(*net.UDPAddr))
+	game.WriteTo([]byte("x"), local.LocalAddr())
+	stranger.WriteTo([]byte("intrus"), remote.LocalAddr())
+	game.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, _, err := game.ReadFrom(make([]byte, 64)); err == nil {
+		t.Fatal("un paquet d'un inconnu est arrivé au jeu")
+	}
+}
+
+func TestRelayUDPInconnuJete(t *testing.T) {
+	game, local, remote, peer, stranger := udp(t), udp(t), udp(t), udp(t), udp(t)
+	go RelayUDP(local, remote, func() net.Addr { return peer.LocalAddr() }, game.LocalAddr().(*net.UDPAddr))
+	stranger.WriteTo([]byte("intrus"), remote.LocalAddr())
+	peer.WriteTo([]byte("ok"), remote.LocalAddr())
+	got, _ := recv(t, game)
+	if string(got) != "ok" {
+		t.Fatalf("le jeu a reçu %q en premier", got)
+	}
+}
+
+func TestRelayTCP(t *testing.T) {
+	back, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer back.Close()
+	go func() {
+		c, err := back.Accept()
+		if err == nil {
+			io.Copy(c, c) // écho
+			c.Close()
+		}
+	}()
+	front, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer front.Close()
+	go RelayTCP(front, func() (net.Conn, error) { return net.Dial("tcp", back.Addr().String()) })
+	c, err := net.Dial("tcp", front.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Write([]byte("bonjour"))
+	buf := make([]byte, 7)
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "bonjour" {
+		t.Fatalf("écho %q, %v", buf, err)
+	}
+	c.Close()
+}

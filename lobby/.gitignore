@@ -1,0 +1,6 @@
+node_modules
+*.db
+tailnet/dist
+.tailnet-key
+.superpowers
+.tailscale-api

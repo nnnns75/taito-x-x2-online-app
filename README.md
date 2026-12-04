@@ -1,0 +1,179 @@
+<p align="center">
+  <img src="launcher/icon/app-1024.png" width="160" alt="typex2-recomp: a CRT showing a triangle emblem, with an arcade stick">
+</p>
+
+<h1 align="center">typex2-recomp</h1>
+
+<p align="center">
+  Taito Type X and Type X2 arcade games, recompiled to run natively on Android and macOS.
+</p>
+
+<p align="center">
+  <a href="https://github.com/PabloVSouza/typex2-recomp/releases"><img src="https://img.shields.io/github/v/release/PabloVSouza/typex2-recomp?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/PabloVSouza/typex2-recomp/actions/workflows/ci.yml"><img src="https://github.com/PabloVSouza/typex2-recomp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://discord.gg/bEQYMsEe9A"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+</p>
+
+Taito's Type X boards are Windows PCs inside arcade cabinets, so their games
+are Windows programs. typex2-recomp is **not an emulator**: it translates each
+game's code ahead of time into native code for your device, and supplies
+what the game expects from Windows, Direct3D, its sound and the cabinet's
+controls. The result runs at full speed on a budget Android tablet.
+
+**How it differs from TeknoParrot.** TeknoParrot (and OpenParrot) run the
+original Windows game on a Windows PC, standing in for the cabinet's hardware
+(I/O board, dongle, network service) around it. typex2-recomp rebuilds the
+game itself: its code becomes native code for your device, and the project
+supplies Windows and Direct3D too, so no Windows and no x86 processor are
+needed. That's what lets these games run on an Android tablet, in RetroArch,
+or on a Mac. The cost is that every game is ported one by one, so there are
+far fewer of them than TeknoParrot supports; on a Windows PC, TeknoParrot
+remains the broader choice. Both need your own copy of the games, and
+TeknoParrot-format dumps work here.
+
+**Bring your own games.** Nothing from the games is in this project or its
+releases: you point the launcher at your own copy, and the recompiling
+happens on your computer.
+
+## Screenshots
+
+Recompiled games running on a Mac (Metal); the same games run on Android and in RetroArch.
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/Game-KOF-XII.md"><img src="docs/images/kof12.jpg" width="280" alt="The King of Fighters XII"></a><br><sub>The King of Fighters XII</sub></td>
+    <td align="center"><a href="docs/Game-KOF-XIII.md"><img src="docs/images/kof13.jpg" width="280" alt="The King of Fighters XIII"></a><br><sub>The King of Fighters XIII</sub></td>
+    <td align="center"><a href="docs/Game-KOF-XIII-Climax.md"><img src="docs/images/kof13cl.jpg" width="280" alt="The King of Fighters XIII Climax"></a><br><sub>The King of Fighters XIII Climax</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/Game-SSF4-AE.md"><img src="docs/images/ssf4ae.jpg" width="280" alt="Super Street Fighter IV Arcade Edition"></a><br><sub>Super Street Fighter IV Arcade Edition</sub></td>
+    <td align="center"><a href="docs/Game-BlazBlue-CS.md"><img src="docs/images/bbcs.jpg" width="280" alt="BlazBlue: Continuum Shift"></a><br><sub>BlazBlue: Continuum Shift</sub></td>
+    <td align="center"><a href="docs/Game-BlazBlue-CT.md"><img src="docs/images/bbct.jpg" width="280" alt="BlazBlue: Calamity Trigger"></a><br><sub>BlazBlue: Calamity Trigger</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/Game-KOF-98-UM.md"><img src="docs/images/kof98um.jpg" width="280" alt="The King of Fighters '98 Ultimate Match"></a><br><sub>The King of Fighters '98 Ultimate Match</sub></td>
+    <td align="center"><a href="docs/Game-KOF-MI-Regulation-A.md"><img src="docs/images/kofmira.jpg" width="280" alt="KOF Maximum Impact Regulation A"></a><br><sub>KOF Maximum Impact Regulation A</sub></td>
+    <td align="center"><a href="docs/Game-Samurai-Shodown-EoD.md"><img src="docs/images/sse.jpg" width="280" alt="Samurai Shodown: Edge of Destiny"></a><br><sub>Samurai Shodown: Edge of Destiny</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/Game-Gouketsuji-Matsuri.md"><img src="docs/images/goketsuji.jpg" width="280" alt="Gouketsuji Ichizoku Matsuri Senzo Kuyou"></a><br><sub>Gouketsuji Ichizoku Matsuri Senzo Kuyou</sub></td>
+    <td align="center"><a href="docs/Game-KOF-2002-UM.md"><img src="docs/images/kof2002um.jpg" width="280" alt="The King of Fighters 2002 Unlimited Match"></a><br><sub>The King of Fighters 2002 Unlimited Match</sub></td>
+    <td align="center"><a href="docs/Game-KOF-98-UM-FE.md"><img src="docs/images/kof98umfe.jpg" width="280" alt="The King of Fighters '98 Ultimate Match Final Edition"></a><br><sub>The King of Fighters '98 Ultimate Match Final Edition</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/Game-Chaos-Breaker.md"><img src="docs/images/chaosbreaker.jpg" width="280" alt="Chaos Breaker"></a><br><sub>Chaos Breaker</sub></td>
+    <td align="center"><a href="docs/Launcher.md"><img src="docs/images/launcher-library.jpg" width="280" alt="The launcher's library"></a><br><sub>The launcher</sub></td>
+  </tr>
+</table>
+
+## Games
+
+| Game | Android | macOS | |
+|---|---|---|---|
+| The King of Fighters XII | ✅ | ✅ | [page](docs/Game-KOF-XII.md) |
+| The King of Fighters XIII | ✅ | ✅ | [page](docs/Game-KOF-XIII.md) |
+| The King of Fighters XIII Climax | ✅ | ✅ | [page](docs/Game-KOF-XIII-Climax.md) |
+| Super Street Fighter IV Arcade Edition | ✅ | ✅ | [page](docs/Game-SSF4-AE.md) |
+| BlazBlue: Continuum Shift | ✅ | ✅ | [page](docs/Game-BlazBlue-CS.md) |
+| BlazBlue: Calamity Trigger | ✅ | ✅ | [page](docs/Game-BlazBlue-CT.md) |
+| The King of Fighters '98 Ultimate Match | ✅ | ✅ | [page](docs/Game-KOF-98-UM.md) |
+| The King of Fighters Maximum Impact Regulation A | fights tested (scripted) | ✅ | [page](docs/Game-KOF-MI-Regulation-A.md) |
+| Samurai Shodown: Edge of Destiny | fights run, 60 fps (SD mode) | arcade runs (scripted) | [page](docs/Game-Samurai-Shodown-EoD.md) |
+| Gouketsuji Ichizoku Matsuri Senzo Kuyou | fights at 60 fps (scripted) | ✅ | [page](docs/Game-Gouketsuji-Matsuri.md) |
+| The King of Fighters 2002 Unlimited Match | fights at 60 fps (scripted) | ✅ | [page](docs/Game-KOF-2002-UM.md) |
+| The King of Fighters '98 Ultimate Match Final Edition | fights at 60 fps (scripted) | ✅ | [page](docs/Game-KOF-98-UM-FE.md) |
+| Chaos Breaker | fights at 60 fps (scripted) | ✅ | [page](docs/Game-Chaos-Breaker.md) |
+
+✅ playable start to finish. Android is tested on a Samsung Galaxy Tab A11
+(Helio G99, Mali-G57), where these games run at 60 fps. The status of every
+Type X / X2 game, including the ones not supported yet:
+[Game status](docs/Game-Status.md); what doesn't work yet: [Known issues](docs/Known-Issues.md).
+
+## Platforms
+
+- **Android:** in RetroArch (one core with all your games) or as a standalone
+  app that ES-DE can launch. **Requires Vulkan 1.3** (most devices from 2022
+  on, with Android 13 or later). Rendered with Vulkan,
+  with on-screen touch controls when no pad is connected.
+- **macOS** on Apple Silicon: games play right in the launcher, rendered with
+  Metal.
+- **Linux and Windows:** the launcher runs there and builds the Android
+  exports, and games play in it too, but development happens on a Mac, so
+  this is barely tested. On Windows, a player has played BlazBlue: Calamity
+  Trigger ([#6](https://github.com/PabloVSouza/typex2-recomp/issues/6)); the
+  other games, and Linux, are untested. If you try them, please report how
+  it went, working or not, in [GitHub issues](https://github.com/PabloVSouza/typex2-recomp/issues)
+  or on [Discord](https://discord.gg/bEQYMsEe9A).
+
+## Getting started
+
+1. **Download the launcher** from the
+   [releases page](https://github.com/PabloVSouza/typex2-recomp/releases):
+   `.dmg` (macOS on Apple Silicon), `.AppImage` / `.deb` (Linux, glibc 2.39+, as on Ubuntu
+   24.04), `.msi` / setup `.exe` (Windows). The apps aren't signed yet:
+   on macOS allow it once in System Settings → Privacy & Security ("Open
+   Anyway"); on Windows choose SmartScreen's "More info" → "Run anyway".
+2. **Add your games:** each game's folder, the one with its `game.exe`. The
+   launcher recognises the game from it.
+3. **Play or export:**
+   - On a Mac, press Play: the launcher recompiles the game the first time
+     (a few minutes), then starts it.
+   - For Android, install the **Type X2 app** from the releases page and
+     export **game packs** for it, or export the **RetroArch core**, with
+     the games you choose; Send to device puts either on the device:
+     [Android and RetroArch](docs/Android-and-RetroArch.md).
+
+The launcher downloads the build tools it needs (clang, CMake, Ninja, the
+Android NDK) into its own folder: [Launcher](docs/Launcher.md).
+
+## Controls
+
+Gamepads and arcade sticks work out of the box, with a layout per game that
+matches its arcade panel (four buttons for KOF and BlazBlue, six for Street
+Fighter). Hold Select / Back for the game's test menu. Custom layouts and
+keyboard keys: [Controls](docs/Controls.md).
+
+Save states work in the standalone app (F5 / F7) and in RetroArch, on the
+screen they were saved on, until the game is closed:
+[Save states](docs/Save-States.md).
+
+## Documentation
+
+Everything is in [`docs/`](docs/Home.md), also published as the
+[wiki](https://github.com/PabloVSouza/typex2-recomp/wiki):
+
+- [Android and RetroArch](docs/Android-and-RetroArch.md): installing the core
+  and the app, ES-DE, settings.
+- [Controls](docs/Controls.md) · [Launcher](docs/Launcher.md) ·
+  [Game status](docs/Game-Status.md) · [Known issues](docs/Known-Issues.md) ·
+  a page per game.
+- For developers: [Building from source](docs/Building.md),
+  [Architecture](docs/Architecture.md),
+  [Porting a game](docs/Porting-a-Game.md), [Debugging](docs/Debugging.md),
+  [Hardware](docs/Hardware.md), and the [progress log](docs/Progress-Log.md).
+
+What changed in each release: [CHANGELOG.md](CHANGELOG.md).
+
+## Community and help
+
+- **Discord:** [discord.gg/bEQYMsEe9A](https://discord.gg/bEQYMsEe9A): help in
+  #support, bug reports, performance results and stick layouts.
+- **Bugs and ideas:**
+  [GitHub issues](https://github.com/PabloVSouza/typex2-recomp/issues).
+  Please include your device, how you run it (RetroArch, the app, the
+  launcher), the game, and the log.
+- **Contributing:** start with [Building from source](docs/Building.md) and
+  [`CLAUDE.md`](CLAUDE.md), the project's working rules.
+
+## Legal
+
+typex2-recomp is an independent fan project. It is not affiliated with or
+endorsed by Taito, SNK, Capcom or Arc System Works, and contains no game code
+or assets (the screenshots show the games running in it). Game names and trademarks belong to their owners. Please own the
+games you play.
+
+## License
+
+[GPL-3.0-or-later](LICENSE). The libraries the builds include keep their own
+licenses: [THIRD-PARTY.md](THIRD-PARTY.md). Game files and recompiled game code
+are never part of this project or its releases.

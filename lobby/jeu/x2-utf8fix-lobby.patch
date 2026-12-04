@@ -1,0 +1,342 @@
+--- /home/deck/.local/share/typex2-llvm/x2-utf8fix.c.avant-lobby	2026-12-03 23:25:20.854381799 +0100
++++ /home/deck/.local/share/typex2-llvm/x2-utf8fix.c	2026-12-04 02:10:55.403667844 +0100
+@@ -1007,7 +1007,10 @@
+         ms -= step;
+     }
+ }
++static void mw_frame(void);
++static int mw_on;
+ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
++    if (mw_on) mw_frame();
+     if (net_on) {
+         if (np_state < 2) np_step(*np_frames);
+         if (!dg_main) dg_main = (pid_t)syscall(SYS_gettid);
+@@ -1079,6 +1082,22 @@
+ static uint64_t rk_show_until;
+ static char rk_msg[96];
+ static uint8_t *rk_emb; /* 46 emblèmes RK_EW x RK_EH RGBA (x2-ranks.rgba) */
++/* mode match du lobby (X2NET_MATCH) : rang initial donné par le serveur (X2RANK_SERVER=rang:points), x2-rank.txt
++ * intact, chaque manche concordante écrite sur stderr « [x2-match] <match> <seq> win|loss » pour le launcher ;
++ * avatars 64x64 RGBA fournis par le launcher (X2NET_AVATAR à moi, X2NET_OP_AVATAR à l'adversaire). */
++#define RK_AV 64
++static char rk_match[48];
++static uint8_t *rk_av_me, *rk_av_op;
++static uint8_t *rk_load_avatar(const char *env) {
++    const char *f = getenv(env);
++    if (!f || !*f) return NULL;
++    FILE *in = fopen(f, "rb");
++    if (!in) return NULL;
++    uint8_t *b = malloc(RK_AV * RK_AV * 4);
++    if (b && fread(b, 1, RK_AV * RK_AV * 4, in) != RK_AV * RK_AV * 4) { free(b); b = NULL; }
++    fclose(in);
++    return b;
++}
+ enum { NP_PROFILE = 4, NP_RESULT = 5 };
+ 
+ static void rk_file(char *p, size_t n, const char *base) {
+@@ -1121,16 +1140,26 @@
+     fclose(out);
+     rename(tmp, path);
+ }
++static void rk_auto_pick(const char *id);
+ static void rk_init(const char *id) {
+     if (!id || !strcmp(id, "ikaruga")) return; /* jeux de combat seulement */
+     snprintf(rk_id, sizeof rk_id, "%s", id);
++    rk_auto_pick(id);
+     const char *nm = getenv("X2NET_NAME");
+     size_t k = 0;
+     for (const char *c = nm ? nm : ""; *c && k < sizeof rk_me.name - 1; c++)
+         if ((unsigned char)*c >= 0x20 && *c != '"') rk_me.name[k++] = *c;
+     rk_me.name[k] = 0;
+     if (!k) snprintf(rk_me.name, sizeof rk_me.name, "Joueur %d", np_side);
+-    rk_load();
++    const char *mt = getenv("X2NET_MATCH");
++    if (mt && *mt) {
++        int r = 0, p = 0;
++        for (k = 0; mt[k] && k < sizeof rk_match - 1; k++) rk_match[k] = (mt[k] > 0x20 && mt[k] < 0x7f) ? mt[k] : '_';
++        rk_match[k] = 0;
++        const char *sv = getenv("X2RANK_SERVER");
++        if (sv && sscanf(sv, "%d:%d", &r, &p) == 2) rk_me.rank = r < 0 ? 0 : r >= RK_N ? RK_N - 1 : r, rk_me.pts = p < 0 ? 0 : p;
++        rk_av_me = rk_load_avatar("X2NET_AVATAR"), rk_av_op = rk_load_avatar("X2NET_OP_AVATAR");
++    } else rk_load();
+     rk_me.valid = 1;
+     char path[1024];
+     rk_file(path, sizeof path, "x2-ranks.rgba");
+@@ -1185,7 +1214,8 @@
+     else if (rk_me.rank < old) snprintf(rk_msg, sizeof rk_msg, "RÉTROGRADATION : %s", lb);
+     else snprintf(rk_msg, sizeof rk_msg, "%s   %+d points", won ? "VICTOIRE" : "DÉFAITE", d);
+     fprintf(stderr, "[x2-rang] %s : %s, %s (%d/%d)\n", won ? "victoire" : "défaite", rk_msg, lb, rk_me.pts, rk_need(rk_me.rank));
+-    rk_save();
++    if (rk_match[0]) fprintf(stderr, "[x2-match] %s %d %s\n", rk_match, rk_seq, won ? "win" : "loss");
++    else rk_save();
+     rk_peer_has_mine = 0; /* renvoyer le profil à jour */
+     rk_send_profile();
+     rk_show(8);
+@@ -1226,13 +1256,39 @@
+         } else if ((int)p->a == rk_seq - 1 && rk_prev_claim) rk_send_claim(rk_seq - 1, rk_prev_claim); /* l'autre n'a pas eu la nôtre */
+     }
+ }
+-/* résultat lu dans la mémoire du jeu : 0 rien, sinon côté du vainqueur (1 ou 2). À compléter jeu par jeu. */
+-static int rk_auto(uint64_t n) { (void)n; return 0; }
++/* Fin de combat lue dans la mémoire du jeu (section 13 : comment la trouver) : les pastilles de victoire
++ * à côté des barres de vie sont un compteur de manches gagnées par joueur. Le combat est fini quand l'un
++ * d'eux atteint « wins » ; compté seulement si l'octet « vs » vaut « vs_val » (deux joueurs humains : pas
++ * les combats contre l'ordinateur quand l'un n'a pas continué). Les deux consoles jouent la même partie :
++ * même image des deux côtés, rien à échanger. */
++typedef struct { const char *game; uint32_t p1, p2; uint8_t wins; uint32_t vs; uint8_t vs_val; } RkAuto;
++#include "x2-rkauto.h"
++static const RkAuto *rk_at;
++static uint8_t rk_at_c[2];
++static int rk_at_ready;
++static void rk_auto_pick(const char *id) {
++    rk_at = NULL, rk_at_ready = 0;
++    for (size_t i = 0; id && i < sizeof RK_AUTO / sizeof *RK_AUTO; i++)
++        if (RK_AUTO[i].game && !strcmp(RK_AUTO[i].game, id)) rk_at = &RK_AUTO[i];
++}
++/* 0 rien, sinon côté du vainqueur du combat (1 ou 2), à l'image où son compteur atteint rk_at->wins */
++static int rk_auto(uint64_t n) {
++    (void)n;
++    if (!rk_at || !&x2_mem || !x2_mem) return 0;
++    uint8_t c[2] = {x2_mem[rk_at->p1], x2_mem[rk_at->p2]};
++    int w = 0;
++    if (rk_at_ready) {
++        int up1 = c[0] >= rk_at->wins && rk_at_c[0] < rk_at->wins, up2 = c[1] >= rk_at->wins && rk_at_c[1] < rk_at->wins;
++        if (up1 != up2 && (!rk_at->vs || x2_mem[rk_at->vs] == rk_at->vs_val)) w = up1 ? 1 : 2; /* égalité : rien */
++    }
++    rk_at_c[0] = c[0], rk_at_c[1] = c[1], rk_at_ready = 1;
++    return w;
++}
+ static void rk_frame(uint64_t n) { /* np_step, verrou pris, une fois par image */
+     if (!rk_on) return;
+     if ((!rk_peer_has_mine || !rk_op.valid) && n % 60 == 0) rk_send_profile();
+     int w = rk_auto(n);
+-    if (w) { rk_prev_claim = 0; rk_my_claim = rk_op_claim = 0; rk_apply(w == np_side); rk_seq++; }
++    if (w) { fprintf(stderr, "[x2-rang] fin de combat lue : victoire de J%d (image %llu)\n", w, (unsigned long long)n); rk_prev_claim = 0; rk_my_claim = rk_op_claim = 0; rk_apply(w == np_side); rk_seq++; }
+     static long tf = -2; /* X2RANK_TEST=image:1|2 : déclaration simulée (tests sans manette) */
+     static int tc;
+     if (tf == -2) { const char *e = getenv("X2RANK_TEST"); tf = -1; if (e) sscanf(e, "%ld:%d", &tf, &tc); }
+@@ -1240,6 +1296,11 @@
+     rk_l3n = rk_l3 ? rk_l3n + 1 : 0, rk_r3n = rk_r3 ? rk_r3n + 1 : 0;
+     rk_l3 = rk_r3 = 0;
+     if (rk_l3n || rk_r3n) { if (np_now() + 2000000000ull > rk_show_until) rk_show(2); }
++    if (rk_at && (rk_l3n || rk_r3n)) { /* ce jeu se lit tout seul : pas de déclaration */
++        rk_l3n = rk_r3n = 0;
++        snprintf(rk_msg, sizeof rk_msg, "Résultat automatique : rien à déclarer");
++        rk_show(3);
++    }
+     if (!rk_my_claim && (rk_l3n == 60 || rk_r3n == 60)) {
+         rk_my_claim = rk_l3n == 60 ? 1 : 2;
+         snprintf(rk_msg, sizeof rk_msg, "Déclaré : %s. En attente de l'adversaire...", rk_my_claim == 1 ? "victoire" : "défaite");
+@@ -1250,6 +1311,102 @@
+     if (rk_my_claim && n % 30 == 0) { rk_send_claim(rk_seq, rk_my_claim); if (np_now() + 1000000000ull > rk_show_until) rk_show(2); }
+ }
+ 
++/* (13) Outils pour trouver la fin de combat d'un jeu, hors ligne (memwatch.sh) :
++ *   X2FIX_MEMDUMP=dossier X2FIX_MEMDUMP_AT=i1,i2,…  instantané des sections inscriptibles du jeu à ces
++ *                                                   images (mem-<image>.bin, base dans le journal)
++ *   X2FIX_MEMWATCH=adr[:taille],…                    journal de chaque changement « [x2-mem] »
++ *   X2RANK_AUTOTEST=1                                journal des fins de combat lues par RK_AUTO
++ * Les images sont celles de gfx_frame_count (les mêmes que X2_SHOT). */
++static uint64_t (*mw_count)(void);
++static const char *mw_dir, *mw_at, *mw_watch;
++static uint32_t mw_lo, mw_hi;
++static int mw_test;
++static const uint32_t *mw_gown, *mw_gcnt; /* carte des zones allouées du runtime (mem.c), 65536 granules de 64 Ko */
++static void mw_range(void) { /* sections inscriptibles de l'exécutable invité (en-tête PE en mémoire) */
++    uint32_t base = 0x400000;
++    if (x2_mem[base] != 'M' || x2_mem[base + 1] != 'Z') return;
++    uint32_t pe = base + rd32(base + 0x3c);
++    uint16_t n = rd16(pe + 6), opt = rd16(pe + 20);
++    for (uint16_t i = 0; i < n; i++) {
++        uint32_t o = pe + 24 + opt + i * 40u, vs = rd32(o + 8), va = base + rd32(o + 12), ch = rd32(o + 36);
++        if (!(ch & 0x80000000u)) continue;
++        if (!mw_lo || va < mw_lo) mw_lo = va;
++        if (va + vs > mw_hi) mw_hi = va + vs;
++    }
++    fprintf(stderr, "[x2-mem] sections inscriptibles %08x-%08x\n", mw_lo, mw_hi);
++}
++static void mw_frame(void) {
++    static uint64_t last = ~0ull;
++    uint64_t n = mw_count ? mw_count() : 0;
++    if (n == last || !&x2_mem || !x2_mem) return;
++    last = n;
++    if (mw_dir && mw_at) {
++        for (const char *p = mw_at; p && *p; p = strchr(p, ','), p = p ? p + 1 : NULL) {
++            if (strtoull(p, NULL, 10) != n) continue;
++            if (!mw_hi) mw_range();
++            char path[512];
++            snprintf(path, sizeof path, "%s/mem-%llu.bin", mw_dir, (unsigned long long)n);
++            FILE *f = fopen(path, "wb");
++            if (!f) break;
++            if (!mw_gown) fwrite(x2_mem + mw_lo, 1, mw_hi - mw_lo, f);
++            else { /* toutes les zones : [adresse u32][taille u32][octets], sections du jeu d'abord */
++                uint32_t h[2] = {mw_lo, mw_hi - mw_lo};
++                fwrite(h, 4, 2, f), fwrite(x2_mem + mw_lo, 1, h[1], f);
++                for (uint32_t g = 1; g < 65536; g++) {
++                    if (mw_gown[g] != g || !mw_gcnt[g]) continue;
++                    h[0] = g << 16, h[1] = mw_gcnt[g] << 16;
++                    if (h[0] < mw_hi && h[0] + h[1] > mw_lo) continue;
++                    fwrite(h, 4, 2, f), fwrite(x2_mem + h[0], 1, h[1], f);
++                }
++            }
++            fclose(f);
++            break;
++        }
++    }
++    if (mw_watch) {
++        static uint32_t prev[64];
++        static int ready;
++        int k = 0;
++        for (const char *p = mw_watch; p && *p && k < 64; p = strchr(p, ','), p = p ? p + 1 : NULL, k++) {
++            char *e;
++            uint32_t a = (uint32_t)strtoul(p, &e, 0), sz = *e == ':' ? (uint32_t)strtoul(e + 1, NULL, 0) : 1, v = 0;
++            memcpy(&v, x2_mem + a, sz > 4 ? 4 : sz);
++            if (ready && v != prev[k]) fprintf(stderr, "[x2-mem] image %llu %08x %u -> %u\n", (unsigned long long)n, a, prev[k], v);
++            prev[k] = v;
++        }
++        ready = 1;
++    }
++    if (mw_test) {
++        static int picked;
++        if (!picked && *np_game_var) {
++            picked = 1;
++            rk_auto_pick(*(const char **)((const uint8_t *)*np_game_var + 48));
++            fprintf(stderr, "[x2-rang] détection automatique : %s\n", rk_at ? "oui" : "aucune pour ce jeu");
++        }
++        int w = rk_auto(n);
++        if (w) fprintf(stderr, "[x2-rang] auto : victoire de J%d (image %llu)\n", w, (unsigned long long)n);
++    }
++}
++static void hook_memwatch(void) {
++    mw_dir = getenv("X2FIX_MEMDUMP"), mw_at = getenv("X2FIX_MEMDUMP_AT"), mw_watch = getenv("X2FIX_MEMWATCH");
++    mw_test = getenv("X2RANK_AUTOTEST") != NULL;
++    if (!(mw_dir && mw_at) && !mw_watch && !mw_test) return;
++    const char *mode = getenv("X2NET_MODE");
++    if (mode && *mode && strcmp(mode, "off") && strcmp(mode, "0")) return; /* hors ligne seulement */
++    if (!exe_base) dl_iterate_phdr(find_base, NULL);
++    const char *names[] = {"x2_guest_clock_frame", "guest_offset", "last_present_guest", "frames_presented", "x2_time_ns", "gfx_frame_count", "x2_game"};
++    uintptr_t a[7] = {0};
++    if (!find_symbols(names, a, 7)) { fprintf(stderr, "[x2-mem] symboles introuvables\n"); return; }
++    np_off = (int64_t *)a[1]; np_last_present = (int64_t *)a[2]; np_frames = (uint64_t *)a[3];
++    np_time = (uint64_t (*)(void))a[4]; mw_count = (uint64_t (*)(void))a[5]; np_game_var = (const void **)a[6];
++    const char *gn[] = {"gran_owner", "gran_count"};
++    uintptr_t g[2] = {0};
++    if (find_symbols(gn, g, 2)) mw_gown = (const uint32_t *)g[0], mw_gcnt = (const uint32_t *)g[1];
++    if (!jump_to(a[0], (void *)np_clock_frame)) return;
++    mw_on = 1;
++    fprintf(stderr, "[x2-mem] outils d'analyse actifs\n");
++}
++
+ /* bandeau : composé en mémoire (RGBA opaque) puis dessiné en mode 2 de la superposition */
+ static int16_t rk_gidx[256];
+ static void rk_glyphs(void) {
+@@ -1304,27 +1461,24 @@
+         x += (float)gw * sc;
+     }
+ }
+-static void rk_emblem(uint8_t *px, int bw, int bh, int x, int y, int h, int r) {
+-    if (!rk_emb || r < 0 || r >= RK_N) return;
+-    const uint8_t *e = rk_emb + (size_t)r * RK_EW * RK_EH * 4;
+-    int w = h * RK_EW / RK_EH;
+-    float sc = (float)RK_EH / (float)h;
++static void rk_blit(uint8_t *px, int bw, int bh, int x, int y, int w, int h, const uint8_t *e, int sw, int sh) { /* RGBA mis à l'échelle, mélangé */
++    float scx = (float)sw / (float)w, scy = (float)sh / (float)h;
+     for (int ty = 0; ty < h; ty++) {
+         int py = y + ty;
+         if (py < 0 || py >= bh) continue;
+-        float sy = ((float)ty + 0.5f) * sc - 0.5f;
++        float sy = ((float)ty + 0.5f) * scy - 0.5f;
+         int y0 = (int)floorf(sy); float fy = sy - (float)y0;
+         for (int tx = 0; tx < w; tx++) {
+             int pxx = x + tx;
+             if (pxx < 0 || pxx >= bw) continue;
+-            float sx = ((float)tx + 0.5f) * sc - 0.5f;
++            float sx = ((float)tx + 0.5f) * scx - 0.5f;
+             int x0 = (int)floorf(sx); float fx = sx - (float)x0;
+             float c[4] = {0, 0, 0, 0};
+             for (int k = 0; k < 4; k++) {
+                 int xx = x0 + (k & 1), yy = y0 + (k >> 1);
+-                xx = xx < 0 ? 0 : xx >= RK_EW ? RK_EW - 1 : xx;
+-                yy = yy < 0 ? 0 : yy >= RK_EH ? RK_EH - 1 : yy;
+-                const uint8_t *s = e + ((size_t)yy * RK_EW + (size_t)xx) * 4;
++                xx = xx < 0 ? 0 : xx >= sw ? sw - 1 : xx;
++                yy = yy < 0 ? 0 : yy >= sh ? sh - 1 : yy;
++                const uint8_t *s = e + ((size_t)yy * (size_t)sw + (size_t)xx) * 4;
+                 float wgt = ((k & 1) ? fx : 1 - fx) * ((k >> 1) ? fy : 1 - fy), al = (float)s[3] / 255.0f * wgt;
+                 c[0] += (float)s[0] * al, c[1] += (float)s[1] * al, c[2] += (float)s[2] * al, c[3] += al;
+             }
+@@ -1334,6 +1488,20 @@
+         }
+     }
+ }
++static void rk_emblem(uint8_t *px, int bw, int bh, int x, int y, int h, int r) {
++    if (!rk_emb || r < 0 || r >= RK_N) return;
++    rk_blit(px, bw, bh, x, y, h * RK_EW / RK_EH, h, rk_emb + (size_t)r * RK_EW * RK_EH * 4, RK_EW, RK_EH);
++}
++static void rk_avatar(uint8_t *px, int bw, int bh, int x, int y, int h, const uint8_t *av) { /* carré, filet doré */
++    if (!av) return;
++    for (int yy = y - 1; yy <= y + h; yy++)
++        for (int xx = x - 1; xx <= x + h; xx++) {
++            if (yy < 0 || yy >= bh || xx < 0 || xx >= bw || (yy >= y && yy < y + h && xx >= x && xx < x + h)) continue;
++            uint8_t *d = px + ((size_t)yy * (size_t)bw + (size_t)xx) * 4;
++            d[0] = 214, d[1] = 168, d[2] = 60;
++        }
++    rk_blit(px, bw, bh, x, y, h, h, av, RK_AV, RK_AV);
++}
+ static void rk_draw(int32_t x, int32_t y, int32_t w, int32_t h) { /* fil du rendu */
+     static uint32_t tex;
+     static int tw, th, ready;
+@@ -1350,7 +1518,8 @@
+         me = rk_me, op = rk_op;
+         snprintf(msg, sizeof msg, "%s", rk_msg);
+         if (rk_l3n || rk_r3n) snprintf(msg, sizeof msg, "%s maintenu : %s", rk_l3n ? "L3" : "R3", rk_l3n ? "j'ai gagné" : "j'ai perdu");
+-        else if (!msg[0] || (!rk_my_claim && !rk_op_claim && now + 7000000000ull < rk_show_until && !op.valid)) snprintf(msg, sizeof msg, "L3 maintenu : j'ai gagné  ·  R3 maintenu : j'ai perdu");
++        else if (!msg[0] || (!rk_my_claim && !rk_op_claim && now + 7000000000ull < rk_show_until && !op.valid))
++            snprintf(msg, sizeof msg, "%s", rk_at ? "Résultat lu automatiquement à la fin du combat" : "L3 maintenu : j'ai gagné  ·  R3 maintenu : j'ai perdu");
+         if (rk_op_claim && !rk_my_claim) snprintf(msg, sizeof msg, "L'adversaire déclare %s : confirmez avec %s", rk_op_claim == 1 ? "sa victoire" : "sa défaite", rk_op_claim == 1 ? "R3" : "L3");
+         rk_dirty = 0;
+         pthread_mutex_unlock(&np_lock);
+@@ -1367,24 +1536,28 @@
+         float sc = (float)bh * 0.34f / (float)X2F_H, sc2 = (float)bh * 0.27f / (float)X2F_H;
+         int eh = (int)((float)bh * 0.86f), ew = eh * RK_EW / RK_EH, pad = bh / 6;
+         const RkProf *L = np_side == 1 ? &me : &op, *R = np_side == 1 ? &op : &me;
++        const uint8_t *avL = np_side == 1 ? rk_av_me : rk_av_op, *avR = np_side == 1 ? rk_av_op : rk_av_me;
++        int ah = eh * 4 / 5, av = rk_match[0] ? ah + pad : 0; /* mode match : avatar avant l'emblème, place gardée même vide */
+         char lb[32];
+-        /* joueur 1 à gauche : emblème puis pseudo et rang */
++        /* joueur 1 à gauche : avatar, emblème puis pseudo et rang */
+         if (L->valid) {
+-            rk_emblem(px, bw, bh, pad, (bh - eh) / 2 + 1, eh, L->rank);
++            rk_avatar(px, bw, bh, pad, (bh - ah) / 2 + 1, ah, avL);
++            rk_emblem(px, bw, bh, pad + av, (bh - eh) / 2 + 1, eh, L->rank);
+             rk_label(L->rank, lb, sizeof lb);
+-            rk_text(px, bw, bh, (float)(pad + ew + pad), (float)bh * 0.10f, L->name, sc, 0xffffff);
+-            rk_text(px, bw, bh, (float)(pad + ew + pad), (float)bh * 0.52f, lb, sc2, 0xf2c94c);
++            rk_text(px, bw, bh, (float)(pad + av + ew + pad), (float)bh * 0.10f, L->name, sc, 0xffffff);
++            rk_text(px, bw, bh, (float)(pad + av + ew + pad), (float)bh * 0.52f, lb, sc2, 0xf2c94c);
+         } else rk_text(px, bw, bh, (float)pad, (float)bh * 0.3f, "...", sc, 0x9a9aa0);
+         /* joueur 2 à droite, en miroir */
+         if (R->valid) {
+-            rk_emblem(px, bw, bh, bw - pad - ew, (bh - eh) / 2 + 1, eh, R->rank);
++            rk_avatar(px, bw, bh, bw - pad - ah, (bh - ah) / 2 + 1, ah, avR);
++            rk_emblem(px, bw, bh, bw - pad - av - ew, (bh - eh) / 2 + 1, eh, R->rank);
+             rk_label(R->rank, lb, sizeof lb);
+-            float xr = (float)(bw - pad - ew - pad);
++            float xr = (float)(bw - pad - av - ew - pad);
+             rk_text(px, bw, bh, xr - rk_text_w(R->name, sc), (float)bh * 0.10f, R->name, sc, 0xffffff);
+             rk_text(px, bw, bh, xr - rk_text_w(lb, sc2), (float)bh * 0.52f, lb, sc2, 0xf2c94c);
+         } else rk_text(px, bw, bh, (float)(bw - pad) - rk_text_w("...", sc), (float)bh * 0.3f, "...", sc, 0x9a9aa0);
+         /* message au centre (résultat, déclaration, aide) */
+-        float ms = sc2, mw = rk_text_w(msg, ms), room = (float)bw - 2.0f * (float)(pad * 2 + ew) - 2.0f * rk_text_w("WWWWWWWWWW", sc);
++        float ms = sc2, mw = rk_text_w(msg, ms), room = (float)bw - 2.0f * (float)(pad * 2 + av + ew) - 2.0f * rk_text_w("WWWWWWWWWW", sc);
+         if (room < (float)bw * 0.3f) room = (float)bw * 0.3f;
+         if (mw > room) ms *= room / mw, mw = room;
+         rk_text(px, bw, bh, ((float)bw - mw) / 2, ((float)bh - (float)X2F_H * ms) / 2, msg, ms, 0xffffff);
+@@ -2923,6 +3096,7 @@
+     hook_start();
+     hook_scanlines();
+     hook_detclock();
++    hook_memwatch();
+     hook_netplay();
+     hook_stick();
+     fix_kof2002();
