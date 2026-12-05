@@ -8,6 +8,9 @@ pub mod config;
 pub mod device;
 pub mod games;
 pub mod kit;
+pub mod native;
+pub mod portmap;
+pub mod meta;
 pub mod recomp;
 pub mod tailnet;
 pub mod toolchain;
@@ -66,6 +69,9 @@ fn title_of(id: &str, path: &str) -> String {
 
 /// Whether the game is ready to play: its library built for this computer, or on Android its pack.
 fn library_status(state: &AppState, id: &str, exe: Option<&Path>) -> Value {
+    if games::by_id(id).is_some_and(|g| g.script.is_some()) {
+        return json!({"state": "ready", "built": null}); // a native port: nothing to build
+    }
     #[cfg(target_os = "android")]
     {
         let _ = (state, exe);
@@ -166,6 +172,28 @@ async fn game_art(state: State<'_, AppState>, id: String) -> Result<Option<Strin
     Ok(file.and_then(|f| art::data_url(&f)))
 }
 
+/// The game's sheet (release date, publisher, developer, genre, logo as a data: URL), looked up
+/// online the first time (meta.rs), and whether its card art is the user's own ES-DE media.
+#[tauri::command]
+async fn game_meta(state: State<'_, AppState>, id: String) -> Result<Option<Value>> {
+    let Some(path) = state.config()?.games.iter().find(|g| g.id == id).map(|g| g.path.clone()) else { return Ok(None) };
+    let title = title_of(&id, &path);
+    let local_art = art::find(Path::new(&path)).is_some();
+    Ok(meta::lookup(&state.data, &id, &title).await.map(|m| {
+        let mut m = meta::for_window(&state.data, m);
+        m["local_art"] = json!(local_art);
+        m
+    }))
+}
+
+/// Looks the game's sheet and logo up online in the background, as soon as it is added.
+fn fetch_meta(data: &Path, id: &str, title: String) {
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        let _ = meta::lookup(&data, &id, &title).await;
+    });
+}
+
 /// Adds a game folder (or points an added game at a new folder).
 #[tauri::command]
 fn add_game(state: State<AppState>, path: String) -> Result<Value> {
@@ -177,6 +205,7 @@ fn add_game(state: State<AppState>, path: String) -> Result<Value> {
         }
         Ok(())
     })?;
+    fetch_meta(&state.data, &found.id, title_of(&found.id, &path));
     Ok(json!({"id": found.id, "title": title_of(&found.id, &path)}))
 }
 
@@ -205,6 +234,11 @@ async fn scan_folder(state: State<'_, AppState>, path: String) -> Result<Value> 
         }
         Ok(())
     })?;
+    for g in &out {
+        if g["new"] == true {
+            fetch_meta(&state.data, g["id"].as_str().unwrap_or_default(), g["title"].as_str().unwrap_or_default().to_string());
+        }
+    }
     Ok(json!(out))
 }
 
@@ -285,7 +319,24 @@ fn game_and_exe(config: &Config, id: &str) -> Result<(&'static games::Game, Path
     if game.id != id {
         return Err(format!("The folder now holds {}.", game.title));
     }
+    if game.script.is_some() {
+        return Err(format!("{} is a native port: there is nothing to build or export.", game.title));
+    }
     Ok((game, exe))
+}
+
+/// At start: games compiled by a previous version are kept when the new recompiler writes the
+/// same code, instead of asking for a rebuild after every update (the "refresh" job).
+#[cfg(not(target_os = "android"))]
+fn refresh_after_update(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (Some(kit), Ok(config)) = (state.kit.clone(), state.config()) else { return };
+    let games: Vec<_> = config.games.iter().filter_map(|e| Some((games::by_id(&e.id).filter(|g| g.script.is_none())?, exe_of(e)?))).collect();
+    if !recomp::libraries_to_refresh(&state.data, &kit, &games) {
+        return;
+    }
+    let data = state.data.clone();
+    let _ = recomp::start(app, &state.jobs, "refresh".into(), move |ctx| recomp::refresh_libraries(ctx, &data, &kit, &games));
 }
 
 #[tauri::command]
@@ -371,7 +422,50 @@ fn launch_match(app: AppHandle, state: State<AppState>, id: String, env: std::co
         Err("Online matches are not available on Android.".into())
     }
     #[cfg(not(target_os = "android"))]
-    launch_desktop(app, &state, &config, entry, id, &env)
+    {
+        let upnp = env.get("X2NET_UPNP").map(String::as_str) == Some("1");
+        let port = env.get("X2NET_PORT").and_then(|p| p.parse::<u16>().ok()).unwrap_or(7200);
+        launch_desktop(app.clone(), &state, &config, entry, id, &env)?;
+        if upnp {
+            // the port opened on the router for the match, taken back when the game ends
+            let running = state.running.clone();
+            std::thread::spawn(move || {
+                let mapping = portmap::open(port);
+                let line = match &mapping {
+                    Ok(m) => match m.external_ip {
+                        Some(ip) if portmap::is_shared(ip) => format!("[x2-net] port UDP {port} ouvert par {} ; mais l'adresse publique de la box ({ip}) est partagée (CGNAT) : la connexion directe risque d'échouer", m.method),
+                        Some(ip) => format!("[x2-net] port UDP {port} ouvert par {} ; adresse publique {ip}", m.method),
+                        None => format!("[x2-net] port UDP {port} ouvert par {}", m.method),
+                    },
+                    Err(e) => format!("[x2-net] ouverture automatique du port {port} impossible ({e}) : ouvrez-le à la main sur la box si l'autre joueur n'arrive pas à se connecter"),
+                };
+                let _ = app.emit("game-output", line);
+                let Ok(m) = mapping else { return };
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    match running.lock() {
+                        Ok(r) if r.is_some() => continue,
+                        _ => break,
+                    }
+                }
+                portmap::close(&m);
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The public IPv4 address the home router reports (UPnP / NAT-PMP), and whether it is a shared
+/// (carrier-grade NAT) one, which other players cannot reach directly.
+#[tauri::command]
+async fn public_ip() -> Result<Option<Value>> {
+    #[cfg(target_os = "android")]
+    return Ok(None);
+    #[cfg(not(target_os = "android"))]
+    {
+        let ip = tauri::async_runtime::spawn_blocking(portmap::external_ip).await.map_err(|e| e.to_string())?;
+        Ok(ip.map(|ip| json!({"ip": ip.to_string(), "shared": portmap::is_shared(ip)})))
+    }
 }
 
 #[tauri::command]
@@ -392,29 +486,41 @@ fn write_avatar(state: State<AppState>, name: String, rgba: Vec<u8>) -> Result<S
 /// The desktop: x2-player with the game's library, its output passed on as events.
 #[cfg(not(target_os = "android"))]
 fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: GameEntry, id: String, extra: &std::collections::HashMap<String, String>) -> Result<()> {
-    let (_, exe) = game_and_exe(config, &id)?;
-    let player = state.kit()?.player.clone().ok_or("No x2-player for this computer.")?;
-    if recomp::library_status(&state.data, state.kit.as_ref(), Some(&exe)).state != "ready" {
-        return Err("Build the game for this computer first.".into());
-    }
+    let native = match games::identify(Path::new(&entry.path)) {
+        Ok((g, script)) if g.id == id && g.script.is_some() => Some(script),
+        _ => None,
+    };
     let mut running = state.running.lock().map_err(|e| e.to_string())?;
     if running.is_some() {
         return Err("A game is already running.".into());
     }
     let (env, args) = entry.settings.launch();
     let env = tailnet::merge_env(env, extra);
-    let mut cmd = Command::new(&player);
-    cmd.arg(&entry.path)
-        .arg("--game-lib")
-        .arg(recomp::library_path(&state.data, &id))
-        .args(&args)
-        .envs(env)
+    if native.is_some() {
+        native::prepare(&id, Path::new(&entry.path), &entry.settings)?;
+    }
+    let (mut cmd, with) = if let Some(script) = native {
+        // a native port: its own start script (it execs the game, so stopping it stops the game)
+        let mut cmd = Command::new("bash");
+        cmd.arg(&script);
+        (cmd, script)
+    } else {
+        let (_, exe) = game_and_exe(config, &id)?;
+        let player = state.kit()?.player.clone().ok_or("No x2-player for this computer.")?;
+        if recomp::library_status(&state.data, state.kit.as_ref(), Some(&exe)).state != "ready" {
+            return Err("Build the game for this computer first.".into());
+        }
+        let mut cmd = Command::new(&player);
+        cmd.arg(&entry.path).arg("--game-lib").arg(recomp::library_path(&state.data, &id)).args(&args);
+        (cmd, player)
+    };
+    cmd.envs(env)
         .current_dir(&entry.path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Could not start the game: {e}"))?;
-    let _ = app.emit("game-output", format!("Starting {} with {}", entry.path, player.display()));
+    let _ = app.emit("game-output", format!("Starting {} with {}", entry.path, with.display()));
     for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>)]
         .into_iter()
         .flatten()
@@ -488,11 +594,17 @@ pub fn run() {
             tn.start(&data);
             app.manage(tn);
             app.manage(AppState { data, kit, config: Mutex::new(config), jobs: Default::default(), running: Default::default() });
+            #[cfg(not(target_os = "android"))]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || refresh_after_update(&handle));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             load_state,
             game_art,
+            game_meta,
             add_game,
             scan_folder,
             remove_game,
@@ -506,6 +618,7 @@ pub fn run() {
             delete_builds,
             launch,
             launch_match,
+            public_ip,
             tailnet_status,
             tailnet_peer,
             write_avatar,

@@ -4,7 +4,7 @@
  * through the ANSI functions, and the runtime reports 1252 (Latin-1 = the first 256 Unicode
  * characters) for them. The NESiCAxLive games draw Japanese text from Shift-JIS strings
  * (KOF 2002 UM's boot screen splits them with IsDBCSLeadByte and draws each character with
- * GetGlyphOutlineA), so they get 932. X2_ACP=932 / 1252 overrides. */
+ * GetGlyphOutlineA; Yatagarasu's story texts and names go through D3DX's DrawTextA), so they get 932. X2_ACP=932 / 1252 overrides. */
 #include <stdlib.h>
 #include <string.h>
 
@@ -17,7 +17,7 @@ u32 x2_acp(void) {
         const char *e = getenv("X2_ACP");
         const char *id = x2_game && x2_game->id ? x2_game->id : "";
         acp = e && *e                                                                              ? (u32)atoi(e)
-              : (!strcmp(id, "kof2002um") || !strcmp(id, "goketsuji") || !strcmp(id, "kof98umfe")) ? 932
+              : (!strcmp(id, "kof2002um") || !strcmp(id, "goketsuji") || !strcmp(id, "kof98umfe") || !strcmp(id, "yatagarasu") || !strcmp(id, "raiden4")) ? 932
                                                                                                    : 1252;
         if (acp == 932) x2_log("code page: 932 (Shift-JIS)");
     }

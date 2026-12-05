@@ -22,7 +22,7 @@ export const PAD_BUTTONS: { id: PadButton; label: string }[] = [
 /** A cabinet action: the X2_PAD keys it presses, its name (shown as it is, or an i18n key) and a hint. */
 export interface Action { keys: string; name?: string; nameKey?: ParseKeys; hint?: ParseKeys }
 
-type Family = "kof" | "sf4" | "bb" | "shmup";
+type Family = "kof" | "sf4" | "bb" | "shmup" | "aleste";
 
 const SYSTEM: Action[] = [
   { keys: "t", nameKey: "controls.test", hint: "controls.hints.test" },
@@ -71,6 +71,13 @@ const ACTIONS: Record<Family, Action[]> = {
     { keys: "3", name: "Libération" },
     ...SYSTEM,
   ],
+  // Senjin Aleste (port natif) : BUTTON_01-04 d'aleste.ini, un bouton par action (native.rs)
+  aleste: [
+    { keys: "1", name: "Tir" },
+    { keys: "2", name: "Power-up" },
+    { keys: "3", name: "Tir auto" },
+    { keys: "4", name: "Blow" },
+  ],
 };
 
 /** The games' defaults (padmap.c x2_padmap): FinalBurn Neo's Neo Geo pad for KOF, the panel's
@@ -80,11 +87,13 @@ const DEFAULTS: Record<Family, string> = {
   sf4: "west=1,north=2,r1=3,south=4,east=5,r2=6,l1=123,l2=456,l3=-,r3=-",
   bb: "west=1,north=2,r1=3,south=4,east=23,r2=12,l1=123,l2=1234,l3=-,r3=-",
   shmup: "south=1,east=2,west=3,north=3,r1=2,l1=3,r2=1,l2=-,l3=-,r3=-",
+  aleste: "south=1,east=2,west=3,north=4,l1=-,r1=-,l2=-,r2=-,l3=-,r3=-",
 };
 
 function family(game: string): Family {
   if (game === "ssf4ae" || game === "hsf2" || game === "vsav" || game === "sfiii3" || game === "sfz3") return "sf4"; // Capcom : LP MP HP / LK MK HK
   if (game === "ikaruga") return "shmup";
+  if (game === "senjinaleste") return "aleste";
   if (game === "bbcs" || game === "bbct" || game === "sse") return "bb"; // Samurai Shodown EoD: the same panel
   return "kof";
 }
@@ -149,6 +158,7 @@ const TOUCH_DEFAULTS: Record<Family, string> = {
   sf4: "1=1,2=2,3=3,5=4,6=5,7=6",
   bb: "1=1,2=2,3=3,5=4",
   shmup: "1=1,2=2,3=3",
+  aleste: "1=1,2=2,3=3,4=4",
 };
 export const touchDefault = (game: string) => TOUCH_DEFAULTS[family(game)];
 /** Whether the game has a Neo Geo row (four buttons): not SF4's six. */

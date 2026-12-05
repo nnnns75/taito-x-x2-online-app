@@ -25,7 +25,7 @@ export function App() {
   return (
     <div className="relative isolate flex h-full">
       <div className="arcade-grid pointer-events-none absolute inset-0 -z-10" />
-      <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_right,rgba(255,179,71,0.08),transparent_50%),radial-gradient(ellipse_at_bottom_left,rgba(62,230,255,0.05),transparent_50%)]" />
+      <div className="taito-hide pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_right,rgba(255,179,71,0.08),transparent_50%),radial-gradient(ellipse_at_bottom_left,rgba(62,230,255,0.05),transparent_50%)]" />
       <Sidebar />
       <BrandBar />
       <main className={cn("relative flex flex-1 flex-col overflow-y-auto", !menuHidden && "pl-64 max-md:pl-16")} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>

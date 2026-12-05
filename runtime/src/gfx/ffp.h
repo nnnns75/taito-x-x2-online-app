@@ -21,6 +21,11 @@ uint32_t ffp_fvf_size(uint32_t fvf);
 /* vs_2_0 tokens for an FVF; texcoord_index[s] = the vertex texture coordinate
  * set stage s reads (D3DTSS_TEXCOORDINDEX); returns the token count or -1 */
 int ffp_vertex_shader(uint32_t fvf, const uint32_t texcoord_index[8], uint32_t *out, int cap);
+/* tss[stage][FFP_TSS_UNBOUND] (0, no D3DTSS value): set by the caller when the stage has no
+ * texture; a stage that samples it then passes the current colour on unchanged (Raiden III
+ * modulates by stage 1's texture, Raiden IV blends by its alpha, with none set: read as black,
+ * Raiden III's picture was all black; read as white, Raiden IV's all white) */
+#define FFP_TSS_UNBOUND 0
 /* ps_2_0 tokens for the texture stage states tss[stage][D3DTSS_*]; returns
  * the token count or -1 */
 int ffp_pixel_shader(const uint32_t tss[8][33], uint32_t *out, int cap);

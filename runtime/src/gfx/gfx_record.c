@@ -414,6 +414,9 @@ static int32_t parea[4]; /* x, y (top down), w, h; w = 0: the whole window */
 void gfx_set_present_area(int32_t x, int32_t y, int32_t w, int32_t h) {
     parea[0] = x, parea[1] = y, parea[2] = w, parea[3] = h;
 }
+/* the game image's last rectangle in the window (x, y from the top-left, w, h): match_hud.c */
+int x2_present_rect[4];
+
 void gfx_present_fit(uint32_t ww, uint32_t wh, float aspect, int32_t *x, int32_t *y, int32_t *w, int32_t *h) {
     int32_t ax = 0, ay = 0, aw = (int32_t)ww, ah = (int32_t)wh;
     if (parea[2] > 0 && parea[3] > 0 && parea[0] + parea[2] <= aw && parea[1] + parea[3] <= ah)

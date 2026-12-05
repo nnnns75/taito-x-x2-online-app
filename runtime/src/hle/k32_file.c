@@ -676,7 +676,8 @@ static bool find_next(Find *f, u32 data) {
         struct stat st;
         if (stat(full, &st)) continue;
         memset(X2P(data), 0, f->wide ? 592 : 320);
-        WR32(data, S_ISDIR(st.st_mode) ? 0x10 : 0x80);
+        /* files carry ARCHIVE, as on a Windows install (Yatagarasu loads only those: language\*.set) */
+        WR32(data, S_ISDIR(st.st_mode) ? 0x10 : 0x20);
         u64 ft = unix_to_filetime(st.st_mtime);
         WR64(data + 4, ft);
         WR64(data + 12, ft);
@@ -950,12 +951,27 @@ static void WritePrivateProfileStringW(X2Cpu *c) {
 }
 
 /* ---- file mappings: page-file backed (shared memory between processes; we have one) or a
-   read-only copy of a file. Named mappings opened twice share their memory. */
+   read-only copy of a file. Named mappings opened twice share their memory. A mapping is freed when
+   its last handle is closed and its last view unmapped (Yatagarasu maps every PNG it loads). */
 typedef struct {
     u32 mem, size;
+    int handles, views;
     char name[128];
 } Mapping;
 static Mapping *mappings[32];
+static void mapping_release(Mapping *m) {
+    if (m->handles > 0 || m->views > 0) return;
+    for (int i = 0; i < 32; i++)
+        if (mappings[i] == m) mappings[i] = NULL;
+    x2_heap_free(0, m->mem);
+    free(m);
+}
+static void mapping_close(X2Handle *h) {
+    Mapping *m = h->obj;
+    if (!m) return;
+    m->handles--;
+    mapping_release(m);
+}
 static void create_mapping(X2Cpu *c, bool wide) {
     u32 file = ARG(0), size = ARG(4);
     char name[128] = "";
@@ -964,7 +980,8 @@ static void create_mapping(X2Cpu *c, bool wide) {
     for (int i = 0; i < 32; i++)
         if (mappings[i] && name[0] && !strcmp(mappings[i]->name, name)) {
             x2_set_last_error(ERROR_ALREADY_EXISTS);
-            RET(x2_handle_new(H_MISC, mappings[i], NULL));
+            mappings[i]->handles++;
+            RET(x2_handle_new(H_MISC, mappings[i], mapping_close));
             return;
         }
     int fd = file != INVALID_HANDLE ? fd_of(file) : -1;
@@ -984,8 +1001,9 @@ static void create_mapping(X2Cpu *c, bool wide) {
     if (fd >= 0 && (lseek(fd, 0, SEEK_SET) < 0 || read(fd, X2P(m->mem), size) < 0))
         x2_log("CreateFileMappingW: cannot read the file");
     mappings[slot] = m;
+    m->handles = 1;
     x2_set_last_error(0);
-    RET(x2_handle_new(H_MISC, m, NULL));
+    RET(x2_handle_new(H_MISC, m, mapping_close));
 }
 static void CreateFileMappingW(X2Cpu *c) { create_mapping(c, true); }
 static void CreateFileMappingA(X2Cpu *c) { create_mapping(c, false); } /* Yatagarasu */
@@ -995,9 +1013,21 @@ static void MapViewOfFile(X2Cpu *c) {
     Mapping *m = NULL;
     for (int i = 0; h && i < 32; i++)
         if (mappings[i] == h->obj) m = h->obj;
+    if (m && ARG(3) < m->size) m->views++;
     RET(m && ARG(3) < m->size ? m->mem + ARG(3) : 0);
 }
-static void UnmapViewOfFile(X2Cpu *c) { RET(1); } /* the memory stays until exit */
+static void UnmapViewOfFile(X2Cpu *c) {
+    u32 a = ARG(0);
+    for (int i = 0; i < 32; i++) {
+        Mapping *m = mappings[i];
+        if (m && m->views > 0 && a >= m->mem && a < m->mem + m->size) {
+            m->views--;
+            mapping_release(m);
+            break;
+        }
+    }
+    RET(1);
+}
 const X2Hle x2_hle_k32_file[] = {
     {"CreateFileA", CreateFileA, 7},
     {"CreateFileW", CreateFileW, 7},

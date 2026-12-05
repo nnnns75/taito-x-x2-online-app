@@ -1,5 +1,7 @@
 export interface Layout { id: string; label: string; pad: string }
-export interface GameInfo { id: string; title: string; board: string; year: number; publisher: string; layouts: Layout[] }
+export interface GameInfo { id: string; title: string; board: string; year: number; publisher: string; layouts: Layout[];
+  /** a native port started by this script in its folder: nothing to build, export or play online */
+  script?: string | null }
 /** touch: the on-screen touch pad, 0 automatic, 1 always, 2 never; touch_buttons: its buttons (X2_TOUCH_BUTTONS:
  *  "" the game's layout, "neogeo" A B C D in a row, or "1=a,2=c,..." slots 1-4 top row, 5-8 bottom) */
 export interface GameSettings { fullscreen: boolean; fps: boolean; pad: string; scale: number; vsync: boolean; log_level: number; touch: number; touch_buttons: string; env: string }
@@ -22,7 +24,7 @@ export interface AppStateData {
 /** A "job" event: one step of a build, download or export. */
 export interface JobEvent {
   job: string;
-  step: "hash" | "generate" | "compile" | "link" | "configure" | "build" | "download" | "unpack" | "done" | "error" | "cancelled";
+  step: "hash" | "generate" | "reuse" | "compile" | "link" | "configure" | "build" | "download" | "unpack" | "done" | "error" | "cancelled";
   game?: string; tool?: string; done?: number; total?: number; message?: string; result?: unknown;
 }
 /** A launcher release on GitHub (updates.rs). */
@@ -30,3 +32,18 @@ export interface ReleaseInfo { version: string; tag: string; newer: boolean; not
 /** An Android device adb sees (device.rs); state "device" when usable. */
 export interface Device { serial: string; model: string; state: string }
 export interface DeviceList { adb: boolean; devices: Device[] }
+
+/** A game's sheet looked up online when it was added (meta.rs): Steam, else Wikidata. */
+export interface GameMeta {
+  source: "steam" | "wikidata";
+  name?: string;
+  released?: string;
+  year?: number | null;
+  publisher?: string;
+  developer?: string;
+  genre?: string;
+  /** the logo as a data: URL */
+  logo?: string | null;
+  /** the card shows the user's own ES-DE media (which carries its logo already) */
+  local_art?: boolean;
+}

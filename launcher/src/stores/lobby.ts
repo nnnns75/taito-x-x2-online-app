@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, inTauri } from "@/lib/api";
 import { toAvatarDataUrl, toRgba64 } from "@/lib/lobby/avatar";
 import { matchEnv } from "@/lib/lobby/matchEnv";
+import { AUTO_RESULT_GAMES, declareHint } from "@/lib/lobby/declareHint";
 import { parseMatchLine } from "@/lib/lobby/matchLine";
 import type { ClientMsg, MatchMsg, Player, Profile, RoundResult, ServerMsg } from "@/lib/lobby/protocol";
 
@@ -11,6 +12,9 @@ import type { ClientMsg, MatchMsg, Player, Profile, RoundResult, ServerMsg } fro
 const TOKEN = "x2lobby-token";
 const RETRY_MS = 5000;
 const TOAST_MS = 5000;
+/** a ping to the server this often; once it has answered one, silence for DEAD_MS = connection lost */
+const PING_MS = 10000;
+const DEAD_MS = 30000;
 
 export type Conn = "offline" | "connecting" | "online";
 export interface Toast { id: number; kind: "online" | "declined" | "round" | "info"; pseudo?: string; avatarHash?: string | null; text?: string; round?: RoundResult }
@@ -23,6 +27,8 @@ interface Lobby {
   /** the last error the server sent (login refused, invalid image…) */
   error: string;
   me: Profile | null;
+  /** my round trip to the lobby server, in ms */
+  ping: number | null;
   players: Player[];
   toasts: Toast[];
   challenges: Challenge[];
@@ -57,6 +63,9 @@ let stopped = false; // kicked or logged out: no automatic reconnection
 let started = false;
 let toastSeq = 0;
 let tailnetIp = "";
+let heartbeat: ReturnType<typeof setInterval> | null = null;
+let lastHeard = 0;
+let pongs = false; // the server answers pings (an older server does not)
 const wantedAvatars = new Map<string, string>(); // hash -> pseudo asked
 
 const send = (m: ClientMsg) => {
@@ -91,6 +100,8 @@ export const useLobby = create<Lobby>((set, get) => {
     try {
       if (!test) await api.tailnetPeer(m.peer);
       await api.launchMatch(m.game, matchEnv(m, me.pseudo, paths, test ? { peer: test[0], port: test[1] } : undefined));
+      const hint = declareHint(m.game, AUTO_RESULT_GAMES);
+      if (hint) toast({ kind: "info", text: hint });
     } catch (e) {
       toast({ kind: "info", text: String(e) });
       send({ type: "match_end", match: m.match });
@@ -99,7 +110,12 @@ export const useLobby = create<Lobby>((set, get) => {
   }
 
   function onMessage(m: ServerMsg) {
+    lastHeard = Date.now();
     switch (m.type) {
+      case "pong":
+        pongs = true;
+        if (m.t) set({ ping: Math.max(1, Math.round(performance.now() - m.t)) });
+        return;
       case "welcome":
         localStorage.setItem(TOKEN, m.token);
         set({ conn: "online", reason: "", error: "", me: m.profile });
@@ -175,6 +191,20 @@ export const useLobby = create<Lobby>((set, get) => {
     const sock = new WebSocket(url);
     ws = sock;
     sock.onopen = () => {
+      lastHeard = Date.now();
+      pongs = false;
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = setInterval(() => {
+        if (ws !== sock) return;
+        if (pongs && Date.now() - lastHeard > DEAD_MS) {
+          // the server is gone: a close handshake would wait on the dead link, so drop it now
+          sock.close();
+          sock.onclose?.(new CloseEvent("close"));
+          return;
+        }
+        send({ type: "ping", t: performance.now() });
+      }, PING_MS);
+      send({ type: "ping", t: performance.now() });
       const token = localStorage.getItem(TOKEN);
       if (token) send({ type: "resume", token });
       else set({ conn: "online" }); // reachable, waiting for a login
@@ -187,9 +217,12 @@ export const useLobby = create<Lobby>((set, get) => {
       }
     };
     sock.onclose = () => {
+      if (ws !== sock) return;
       ws = null;
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
       const was = get().match;
-      set((s) => ({ conn: "offline", me: null, players: [], challenges: [], reason: stopped ? s.reason : "lobbyUnreachable", match: was }));
+      set((s) => ({ conn: "offline", me: null, ping: null, players: [], challenges: [], reason: stopped ? s.reason : "lobbyUnreachable", match: was }));
       schedule();
     };
   }
@@ -227,6 +260,7 @@ export const useLobby = create<Lobby>((set, get) => {
     reason: "tailnetStarting",
     error: "",
     me: null,
+    ping: null,
     players: [],
     toasts: [],
     challenges: [],

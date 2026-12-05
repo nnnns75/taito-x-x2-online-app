@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Section } from "@/components/common";
 import { Avatar, RankEmblem } from "@/components/lobby";
+import { Ping } from "@/components/lobby/PlayersPanel";
 import { Button, Input } from "@/components/ui";
 import { useAppState } from "@/hooks";
 import type { Profile } from "@/lib/lobby/protocol";
@@ -15,6 +16,7 @@ export function ProfileView({ profile, own }: { profile: Profile; own: boolean }
   const { t } = useTranslation();
   const { data } = useAppState();
   const { setAvatar, setPassword, logout, error } = useLobby();
+  const ping = useLobby((s) => s.ping);
   const file = useRef<HTMLInputElement>(null);
   const [pw, setPw] = useState({ open: false, old: "", neu: "" });
   const title = (id: string) => data?.catalog.find((g) => g.id === id)?.title ?? data?.games.find((g) => g.id === id)?.title ?? id;
@@ -49,14 +51,17 @@ export function ProfileView({ profile, own }: { profile: Profile; own: boolean }
             <div className="mt-1 whitespace-nowrap text-sm text-muted-foreground">
               {t("account.total", { wins: profile.total.wins, losses: profile.total.losses, pct: pct(profile.total.wins, profile.total.losses) })}
             </div>
+            {own && ping != null && (
+              <div className="mt-0.5 text-sm text-muted-foreground">
+                {t("lobby.ping")} <Ping ms={ping} />
+              </div>
+            )}
             {own && error && <p className="mt-1 text-xs text-destructive">{error}</p>}
           </div>
-          {best && (
-            <div className="flex flex-col items-center gap-1">
-              <RankEmblem rank={best.rank} width={160} />
-              <span className="text-xs text-muted-foreground">{t("account.bestOn", { game: title(best.game) })}</span>
-            </div>
-          )}
+          <div className="flex flex-col items-center gap-1">
+            <RankEmblem rank={best?.rank ?? 0} width={160} />
+            <span className="text-xs text-muted-foreground">{best ? t("account.bestOn", { game: title(best.game) }) : RANK_NAMES[0]}</span>
+          </div>
         </div>
       </Section>
 

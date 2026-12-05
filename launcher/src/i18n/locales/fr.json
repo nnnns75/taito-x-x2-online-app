@@ -26,7 +26,12 @@
     "finished": "{{job}} : terminé",
     "failed": "{{job}} : échec",
     "gameStopped": "Le jeu s'est arrêté (code de sortie {{code}}). Voir le Journal.",
-    "bytesOf": "{{done}} sur {{total}}"
+    "bytesOf": "{{done}} sur {{total}}",
+    "refresh": "Vérification des jeux après la mise à jour",
+    "files": "{{done}} / {{total}} fichiers",
+    "stepOf": "étape {{n}}/{{total}}",
+    "elapsed": "écoulé {{time}}",
+    "left": "reste ~{{time}}"
   },
   "steps": {
     "hash": "Vérification de l'exécutable du jeu",
@@ -36,7 +41,8 @@
     "configure": "Configuration de la compilation",
     "build": "Compilation",
     "download": "Téléchargement de {{tool}}",
-    "unpack": "Décompression de {{tool}}"
+    "unpack": "Décompression de {{tool}}",
+    "reuse": "Code identique : jeu gardé sans recompiler"
   },
   "library": {
     "kicker": "Bibliothèque",
@@ -61,7 +67,18 @@
       "allowText": "Cette app lit tes jeux dans le dossier ROMs et enregistre leurs réglages à côté, ce qui demande « Accès à tous les fichiers ».",
       "allow": "Autoriser l’accès",
       "emptyText": "Mets chaque jeu dans son propre dossier nommé <code>Nom du jeu.x2</code> dans {{path}} (le dossier ROMs d’ES-DE), puis actualise."
-    }
+    },
+    "sections": {
+      "fighting": "Versus fighting",
+      "shmup": "Shmup",
+      "other": "Autres",
+      "favorites": "Favoris",
+      "popular": "Populaires en ligne"
+    },
+    "favorite": "Ajouter aux favoris",
+    "unfavorite": "Retirer des favoris",
+    "playersOnline": "{{count}} joueur(s) en ligne avec ce jeu",
+    "inMatch": "{{count}} en match"
   },
   "game": {
     "play": "Jouer",
@@ -135,7 +152,9 @@
     },
     "pack": "Paquet du jeu",
     "packText": "{{size}} · installé {{when}}",
-    "hereDevice": "Cet appareil"
+    "hereDevice": "Cet appareil",
+    "developer": "Développeur : {{name}}",
+    "released": "Sortie : {{date}}"
   },
   "controls": {
     "title": "Commandes",
@@ -292,7 +311,10 @@
     "kitBundled": "Fourni avec l'application",
     "kitCheckout": "Copie du dépôt",
     "kitMissing": "Introuvable",
-    "data": "Dossier des données"
+    "data": "Dossier des données",
+    "skin": "Apparence",
+    "skinTaito": "Taito Station",
+    "skinNight": "Arcade de nuit"
   },
   "updates": {
     "title": "Mises à jour",
@@ -377,6 +399,47 @@
     "secondsLeft_one": "{{count}} seconde restante",
     "secondsLeft_other": "{{count}} secondes restantes",
     "decline": "Refuser",
-    "accept": "Accepter"
+    "accept": "Accepter",
+    "myPing": "Votre ping vers le lobby :",
+    "rankOn": "{{rank}} · {{game}}",
+    "ping": "Ping :"
+  },
+  "direct": {
+    "title": "Partie directe IP à IP (expérimental)",
+    "description": "Sans le serveur du lobby : quand il est hors ligne, ou pour jouer entre amis. Aucun rang n'est compté.",
+    "noGame": "Aucun jeu prêt : compilez d'abord un jeu dans la Bibliothèque.",
+    "game": "Jeu",
+    "side": "Rôle",
+    "host": "Héberger (joueur 1)",
+    "join": "Rejoindre (joueur 2)",
+    "hostHint": "Donnez votre adresse IP publique à l'autre joueur (bouton ci-dessous). Le port UDP {{port}} est ouvert automatiquement sur la box si l'option est active ; sinon, redirigez-le à la main.",
+    "joinHint": "L'adresse IP de l'hôte (réseau local, Internet ou Tailscale).",
+    "address": "Adresse de l'hôte",
+    "port": "Port UDP et délai",
+    "delay": "Délai (images)",
+    "delayHint": "Même port des deux côtés. Le délai est le vôtre (0 à 15 images, chacun règle le sien) : 1 à 2 en réseau local, 3 à 5 par Internet.",
+    "start": "Lancer la partie",
+    "hostButton": "Héberger",
+    "joinButton": "Rejoindre",
+    "friend": "Ami",
+    "friendHint": "Gardez en mémoire les amis avec qui vous jouez, et leur IP. Ajoutez-les ici ou depuis la liste des joueurs du lobby.",
+    "friendIp": "Son IP : {{ip}}",
+    "friendNoIp": "Son IP n'est pas encore connue : entrez-la dans Adresse de l'hôte (en Rejoindre), elle sera gardée.",
+    "noFriend": "Aucun",
+    "addFriend": "Ajouter un ami",
+    "isFriend": "Dans vos amis (Partie directe IP à IP)",
+    "removeFriend": "Retirer cet ami",
+    "newFriend": "Nouvel ami",
+    "friendName": "Nom",
+    "save": "Enregistrer",
+    "upnp": "Ouvrir le port automatiquement (UPnP / NAT-PMP)",
+    "upnpHint": "Le launcher demande à votre box d'ouvrir le port UDP le temps du match, puis le referme. Ne fonctionne pas derrière une IP partagée (CGNAT, 4G/5G).",
+    "publicIp": "Mon IP publique",
+    "publicIpAsk": "Demandez-la à votre box, pour la donner à l'autre joueur.",
+    "publicIpHint": "À donner à l'autre joueur.",
+    "publicIpShared": "Adresse partagée (CGNAT) : l'autre joueur ne pourra pas vous rejoindre directement ; utilisez plutôt le lobby (Tailscale) ou laissez-le héberger.",
+    "publicIpNone": "Votre box n'a pas répondu (UPnP désactivé ?). Cherchez « mon ip » sur le web, ou utilisez le lobby.",
+    "findIp": "Trouver",
+    "copy": "Copier"
   }
 }

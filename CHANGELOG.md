@@ -7,7 +7,30 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
-## Unreleased
+## 0.9.0 - 2026-12-06 (nnnns75)
+
+- Jeux devenus jouables : Raiden III (écran noir corrigé), Raiden IV (démarrage, vidéo d'intro,
+  écran-titre, partie), Yatagarasu (textes manquants), Ikaruga (éléments manquants ou coupés),
+  Akai Katana Shin (décors, son), En-Eins Perfektewelt, Chaos Breaker (version NESiCAxLive 2011,
+  sans la musique MIDI pour l'instant).
+- Nouveau : Senjin Aleste (portage natif, Linux) avec son logo dans la bibliothèque.
+- En ligne : rang des joueurs dans la liste, votre ping affiché, compteur de joueurs par jeu
+  (façon Fightcade), section « Populaires », bouton « Ajouter un ami » depuis le lobby.
+- Partie directe IP à IP (expérimental, page En ligne) : sans le serveur du lobby, avec liste
+  d'amis et leur IP ; le port UDP est ouvert automatiquement sur la box (UPnP / NAT-PMP) le
+  temps du match ; bouton « Mon IP publique » ; chaque joueur règle son propre délai (0 à 15).
+- Bibliothèque : jeux favoris (étoile sur chaque jeu), logos et informations (date de sortie,
+  éditeur…) récupérés automatiquement à l'ajout d'un jeu.
+- Apparences du launcher (Taito Station / Nuit), aussi sous Windows ; réglages de manette en
+  rouge clair avec l'apparence Taito.
+- Un stick arcade ou une manette branché passe joueur 1 (la manette intégrée du Deck passe 2).
+
+## 0.8.0 - 2026-12-04 (nnnns75)
+
+Lobby en ligne, jeu en ligne Linux / Windows, classement, version Windows, Hyper Street Fighter II,
+Aquapazza, Ikaruga, Chaos Code, Vampire Savior, Street Fighter III 3rd Strike, Street Fighter Zero 3.
+
+## Unreleased (projet d'origine)
 
 - **New game: The King of Fighters '98 Ultimate Match Final Edition** (NESiCAxLive):
   attract mode, the test menu, team select and fights on macOS, and fights at 60 fps in the

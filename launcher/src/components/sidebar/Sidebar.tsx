@@ -5,7 +5,8 @@ import { Dot } from "@/components/sidebar/Dot";
 import { NavItem } from "@/components/sidebar/NavItem";
 import { useAppState, useNarrow } from "@/hooks";
 import { cn } from "@/lib";
-import { useLobby, useUi, type Page } from "@/stores";
+import { genreSections, type SectionKey } from "@/lib/genres";
+import { useFavorites, useLobby, useUi, type Page } from "@/stores";
 
 export function Sidebar() {
   const { t } = useTranslation();
@@ -14,6 +15,7 @@ export function Sidebar() {
   const narrow = useNarrow();
   const lobby = useLobby((s) => s.conn);
   const signedIn = useLobby((s) => !!s.me);
+  const favorites = useFavorites((s) => s.ids);
   const hidden = menuHidden && !menuPeek && !narrow; // upright, the rail stays
   const at = (p: Page) => page === p;
   // the Android app plays games built elsewhere: no exports or build tools there
@@ -57,15 +59,22 @@ export function Sidebar() {
           {data && data.games.length > 0 && (
             <div className="mt-4 flex flex-col gap-0.5 max-md:hidden">
               <p className="px-3 pb-1 text-[11px] uppercase tracking-wider text-muted-foreground">{t("nav.games")}</p>
-              {data.games.map((g) => (
-                <NavItem
-                  key={g.id}
-                  label={g.title}
-                  icon={<Gamepad2 />}
-                  active={at("game") && gameId === g.id}
-                  onClick={() => go("game", g.id)}
-                  badge={data.running === g.id ? <Dot className="animate-pulse bg-lime" /> : g.library.state === "ready" ? <Dot className="bg-lime/60" /> : undefined}
-                />
+              {[{ key: "favorites" as SectionKey, games: favorites.map((id) => data.games.find((g) => g.id === id)).filter((g) => !!g) }, ...genreSections(data.games)]
+                .filter((s) => s.games.length > 0)
+                .map((s) => (
+                <div key={s.key} className="flex flex-col gap-0.5">
+                  <p className="px-3 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber/80">{t(`library.sections.${s.key}`)}</p>
+                  {s.games.map((g) => (
+                    <NavItem
+                      key={g.id}
+                      label={g.title}
+                      icon={<Gamepad2 />}
+                      active={at("game") && gameId === g.id}
+                      onClick={() => go("game", g.id)}
+                      badge={data.running === g.id ? <Dot className="animate-pulse bg-lime" /> : g.library.state === "ready" ? <Dot className="bg-lime/60" /> : undefined}
+                    />
+                  ))}
+                </div>
               ))}
             </div>
           )}

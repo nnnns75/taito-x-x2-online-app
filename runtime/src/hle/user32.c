@@ -107,7 +107,10 @@ static void GetWindowLongA(X2Cpu *c) {
 }
 static void ValidateRect(X2Cpu *c) { RET(1); }
 static void GetForegroundWindow(X2Cpu *c) { RET(window_created ? HWND_MAIN : 0); }
-static void GetDC(X2Cpu *c) { RET(0x00020020u); }
+u32 x2_gdi_get_dc(void);
+void x2_gdi_release_dc(u32 dc);
+static void GetDC(X2Cpu *c) { RET(x2_gdi_get_dc()); }
+static void ReleaseDC(X2Cpu *c) { x2_gdi_release_dc(ARG(1)); RET(1); }
 static void ShowCursor(X2Cpu *c) { RET(ARG(0) ? 0 : (u32)-1); }
 static void GetKeyboardLayout(X2Cpu *c) { RET(0x04090409u); }
 static void GetKeyboardState(X2Cpu *c) {
@@ -116,12 +119,18 @@ static void GetKeyboardState(X2Cpu *c) {
     RET(1);
 }
 
+static bool take_thread_message(Msg *m, bool remove);
 static void PeekMessageA(X2Cpu *c) {
     u32 out = ARG(0), remove = ARG(4) & 1;
     pthread_mutex_lock(&qlock);
-    bool have = qhead != qtail;
-    Msg m = have ? queue[qhead % QSIZE] : (Msg){0};
-    if (have && remove) qhead++;
+    Msg m = {0};
+    /* the calling thread's own queue first (PostThreadMessage: Raiden IV's sound thread) */
+    bool have = take_thread_message(&m, remove);
+    if (!have) {
+        have = qhead != qtail;
+        if (have) m = queue[qhead % QSIZE];
+        if (have && remove) qhead++;
+    }
     pthread_mutex_unlock(&qlock);
     if (!have && quit_posted) {
         have = true;
@@ -163,6 +172,13 @@ static TQueue *tqueue(u32 tid, bool create) { /* under qlock */
     if (!create || ntqs == 32) return NULL;
     tqs[ntqs].tid = tid;
     return &tqs[ntqs++];
+}
+static bool take_thread_message(Msg *m, bool remove) { /* under qlock */
+    TQueue *t = tqueue(x2_self->id, false);
+    if (!t || t->head == t->tail) return false;
+    *m = t->q[t->head % 64];
+    if (remove) t->head++;
+    return true;
 }
 /* next message for the calling thread: its own queue, then (window thread) the window's */
 static bool take_message(Msg *m, bool remove) { /* under qlock */
@@ -256,7 +272,8 @@ static void SetCursor(X2Cpu *c) { RET(0); }
 static void LoadCursorA(X2Cpu *c) { RET(0x00010011u); } /* never drawn */
 /* the keyboard: inputs come through the I/O board, so no key is down */
 static void GetAsyncKeyState(X2Cpu *c) { RET(0); }
-static void PostThreadMessageA(X2Cpu *c) { RET(1); }
+/* as PostThreadMessageW: no text in thread messages (Raiden IV stops its sound streaming thread so) */
+static void PostThreadMessageA(X2Cpu *c) { PostThreadMessageW(c); }
 static void MessageBoxA(X2Cpu *c) {
     x2_log("MessageBoxA(\"%s\", \"%s\")", ARG(2) ? GSTR(ARG(2)) : "", ARG(1) ? GSTR(ARG(1)) : "");
     RET(1); /* IDOK */
@@ -484,7 +501,7 @@ const X2Hle x2_hle_user32[] = {
     {"UnregisterHotKey", ReturnTrue, 2},
     {"SetWindowTextA", ReturnTrue, 2},
     {"GetIconInfo", ReturnZero, 2},
-    {"ReleaseDC", ReturnTrue, 2},
+    {"ReleaseDC", ReleaseDC, 2},
     {"DestroyMenu", ReturnTrue, 1},
     {"UnregisterClassA", ReturnTrue, 2},
     {"SendMessageA", SendMessageA, 4},
@@ -586,7 +603,8 @@ static void CoCreateInstance(X2Cpu *c) {
         return;
     }
     if (RD32(g) == 0x94c1affau || RD32(g) == 0x074b110fu || RD32(g) == 0xbcc782bcu || RD32(g) == 0x248d8a3bu ||
-        RD32(g) == 0x0aa000aau) { /* CLSID_XACTEngine: XACT 3.3, 3.5, 3.7, 3.6, 3.4 */
+        RD32(g) == 0x0aa000aau || RD32(g) == 0x3b80ee2au || RD32(g) == 0x962f5027u || RD32(g) == 0xd3332f02u) {
+        /* CLSID_XACTEngine: XACT 3.3, 3.5, 3.7, 3.6, 3.4, 3.0 (Akai Katana Shin), 3.1, 3.2 */
         extern u32 x2_xact_create(void);
         WR32(ARG(4), x2_xact_create());
         RET(0);

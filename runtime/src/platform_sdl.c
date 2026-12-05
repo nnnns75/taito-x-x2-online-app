@@ -21,6 +21,7 @@
 #include "hle/dsound.h"
 #include "jvs.h"
 #include "overlay.h"
+#include "match_hud.h"
 #include "padmap.h"
 
 static SDL_Window *win;
@@ -160,6 +161,7 @@ static void present_image(GLuint tex, u32 tw, u32 th) {
     }
     int32_t px, py, vw, vh;
     gfx_present_fit((u32)ww, (u32)wh, (float)tw / ih, &px, &py, &vw, &vh);
+    x2_present_rect[0] = px, x2_present_rect[1] = py, x2_present_rect[2] = vw, x2_present_rect[3] = vh;
     glViewport(px, wh - py - vh, vw, vh); /* GL: y bottom-up */
     glUseProgram(blit_prog);
     glUniform2f(blit_rows, v0, v1);
@@ -308,6 +310,7 @@ static void touch_event(const SDL_Event *e, int ww, int wh) {
 }
 
 static void touch_draw(int ww, int wh) {
+    x2_hud_draw(ww, wh); /* pseudos and ranks during a lobby match (match_hud.c) */
     if (!touch_visible()) return;
     x2_touch_layout(ww, wh, ww < wh);
     x2_touch_draw(ww, wh);
@@ -474,15 +477,31 @@ static void update_inputs(void) {
     jvs_set_inputs(k[SDL_SCANCODE_F2] || script_test || touch_test || pad_test ? JVS_SYS_TEST : 0, p1, p2, coin1, coin2);
 }
 
+/* The Steam Deck's own controls (or a handheld's built-in pad): they play player 2 once another
+   controller is plugged in */
+static bool built_in(SDL_JoystickID id) {
+    const char *name = SDL_GetGamepadNameForID(id);
+    Uint16 vendor = SDL_GetGamepadVendorForID(id), product = SDL_GetGamepadProductForID(id);
+    if (vendor == 0x28de && product == 0x1205) return true; /* Steam Deck */
+    return name && (strstr(name, "Steam Deck") || strstr(name, "ROG Ally") || strstr(name, "Legion Go"));
+}
+
+/* Player 1 is the first controller plugged in (an arcade stick, a pad), the handheld's own controls
+   only when there is no other; player 2 the next one. */
 static void open_pads(void) {
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    SDL_JoystickID order[16];
+    int k = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n && k < 16; i++)
+            if (built_in(ids[i]) == (pass == 1)) order[k++] = ids[i];
     for (int i = 0; i < 2; i++) {
         if (pads[i]) { SDL_CloseGamepad(pads[i]); pads[i] = NULL; }
-        if (i < n) pads[i] = SDL_OpenGamepad(ids[i]);
+        if (i < k) pads[i] = SDL_OpenGamepad(order[i]);
         if (pads[i]) {
             char *m = SDL_GetGamepadMapping(pads[i]);
-            x2_log("pad %d: %s (%s)", i, SDL_GetGamepadName(pads[i]), m ? m : "no mapping");
+            x2_log("pad %d (player %d): %s (%s)", i, i + 1, SDL_GetGamepadName(pads[i]), m ? m : "no mapping");
             SDL_free(m);
         }
     }

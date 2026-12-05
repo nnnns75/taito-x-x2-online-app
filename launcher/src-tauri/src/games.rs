@@ -28,6 +28,9 @@ pub struct Game {
     #[serde(skip)]
     pub entry: u32,
     pub layouts: &'static [Layout],
+    /// A game ported to Linux as its own program (not recompiled): the script in its folder that
+    /// starts it. Such a game is always ready to play and has no build, export or online play.
+    pub script: Option<&'static str>,
 }
 
 const DEFAULT: Layout = Layout { id: "default", label: "Game default", pad: "" };
@@ -60,31 +63,32 @@ const CAPCOM: &[Layout] = &[
 const PLAIN: &[Layout] = &[DEFAULT];
 
 pub const GAMES: &[Game] = &[
-    Game { id: "kof12", title: "The King of Fighters XII", board: "Type X2", year: 2009, publisher: "SNK Playmore", size: 0x2ec000, entry: 0x5f120b, layouts: KOF },
-    Game { id: "kof13", title: "The King of Fighters XIII", board: "Type X2", year: 2010, publisher: "SNK Playmore", size: 0x3a7000, entry: 0x549992, layouts: KOF },
-    Game { id: "kof13cl", title: "The King of Fighters XIII Climax", board: "Type X2", year: 2012, publisher: "SNK Playmore", size: 0x2442000, entry: 0x521af3, layouts: KOF },
-    Game { id: "ssf4ae", title: "Super Street Fighter IV Arcade Edition", board: "Type X2", year: 2010, publisher: "Capcom", size: 0x7f4000, entry: 0x5e2719, layouts: SF4 },
-    Game { id: "bbcs", title: "BlazBlue: Continuum Shift", board: "Type X2", year: 2009, publisher: "Arc System Works", size: 0xc22000, entry: 0x557219, layouts: BLAZBLUE },
-    Game { id: "bbct", title: "BlazBlue: Calamity Trigger", board: "Type X2", year: 2008, publisher: "Arc System Works", size: 0x714000, entry: 0x4d703e, layouts: BLAZBLUE },
-    Game { id: "kof98um", title: "The King of Fighters '98 Ultimate Match", board: "Type X", year: 2008, publisher: "SNK Playmore", size: 0x18e5000, entry: 0x5b5250, layouts: KOF },
-    Game { id: "kofmira", title: "The King of Fighters: Maximum Impact Regulation A", board: "Type X2", year: 2007, publisher: "SNK Playmore", size: 0x1c3b000, entry: 0x79aba1, layouts: KOF },
-    Game { id: "sse", title: "Samurai Shodown: Edge of Destiny", board: "Type X2", year: 2008, publisher: "SNK Playmore", size: 0x3344000, entry: 0x4d9fa0, layouts: SSE },
-    Game { id: "goketsuji", title: "Gouketsuji Ichizoku Matsuri Senzo Kuyou", board: "Type X2", year: 2012, publisher: "Atlus", size: 0x106a6000, entry: 0x40390a, layouts: GOKETSUJI },
-    Game { id: "kof2002um", title: "The King of Fighters 2002 Unlimited Match", board: "Type X2", year: 2011, publisher: "SNK Playmore", size: 0xbe3b000, entry: 0x776987, layouts: KOF },
-    Game { id: "kof98umfe", title: "The King of Fighters '98 Ultimate Match Final Edition", board: "Type X2", year: 2011, publisher: "SNK Playmore", size: 0x1a0c000, entry: 0x41f546, layouts: KOF },
-    Game { id: "hsf2", title: "Hyper Street Fighter II: The Anniversary Edition", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x39f0000, entry: 0xada0a2, layouts: CAPCOM },
-    Game { id: "aquapazza", title: "Aquapazza: Aquaplus Dream Match", board: "NESiCAxLive", year: 2011, publisher: "Aquaplus / Examu", size: 0x4f6000, entry: 0x54dc46, layouts: BLAZBLUE },
-    Game { id: "ikaruga", title: "Ikaruga", board: "NESiCAxLive", year: 2013, publisher: "Treasure", size: 0x581000, entry: 0x4cd2f2, layouts: PLAIN },
-    Game { id: "chaoscode", title: "Chaos Code", board: "NESiCAxLive", year: 2011, publisher: "FK Digital / Arc System Works", size: 0x38e000, entry: 0x4c793d, layouts: BLAZBLUE },
-    Game { id: "vsav", title: "Vampire Savior: The Lord of Vampire", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x37c0000, entry: 0xaeca42, layouts: CAPCOM },
-    Game { id: "sfiii3", title: "Street Fighter III 3rd Strike: Fight for the Future", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x57ea000, entry: 0xa8c1fa, layouts: CAPCOM },
-    Game { id: "sfz3", title: "Street Fighter Zero 3", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x37e0000, entry: 0xb1325f, layouts: CAPCOM },
-    Game { id: "yatagarasu", title: "Yatagarasu", board: "NESiCAxLive", year: 2013, publisher: "Yatagarasu team / Nesica", size: 0x4d8000, entry: 0x669bfd, layouts: BLAZBLUE },
-    Game { id: "eneins", title: "En-Eins Perfektewelt", board: "NESiCAxLive", year: 2012, publisher: "Eolia / Taito", size: 0x19df000, entry: 0x48059c, layouts: BLAZBLUE },
-    Game { id: "raiden3", title: "Raiden III", board: "NESiCAxLive", year: 2011, publisher: "MOSS", size: 0x287000, entry: 0x452f28, layouts: PLAIN },
-    Game { id: "raiden4", title: "Raiden IV", board: "NESiCAxLive", year: 2011, publisher: "MOSS", size: 0x4a95000, entry: 0x4e29f2, layouts: PLAIN },
-    Game { id: "akaikatana", title: "Akai Katana Shin", board: "NESiCAxLive", year: 2012, publisher: "Cave", size: 0x29f3000, entry: 0x44538a, layouts: PLAIN },
-    Game { id: "chaosbreaker", title: "Chaos Breaker", board: "Type X", year: 2004, publisher: "Taito", size: 0x1c9000, entry: 0x447091, layouts: BLAZBLUE },
+    Game { id: "kof12", title: "The King of Fighters XII", board: "Type X2", year: 2009, publisher: "SNK Playmore", size: 0x2ec000, entry: 0x5f120b, layouts: KOF, script: None },
+    Game { id: "kof13", title: "The King of Fighters XIII", board: "Type X2", year: 2010, publisher: "SNK Playmore", size: 0x3a7000, entry: 0x549992, layouts: KOF, script: None },
+    Game { id: "kof13cl", title: "The King of Fighters XIII Climax", board: "Type X2", year: 2012, publisher: "SNK Playmore", size: 0x2442000, entry: 0x521af3, layouts: KOF, script: None },
+    Game { id: "ssf4ae", title: "Super Street Fighter IV Arcade Edition", board: "Type X2", year: 2010, publisher: "Capcom", size: 0x7f4000, entry: 0x5e2719, layouts: SF4, script: None },
+    Game { id: "bbcs", title: "BlazBlue: Continuum Shift", board: "Type X2", year: 2009, publisher: "Arc System Works", size: 0xc22000, entry: 0x557219, layouts: BLAZBLUE, script: None },
+    Game { id: "bbct", title: "BlazBlue: Calamity Trigger", board: "Type X2", year: 2008, publisher: "Arc System Works", size: 0x714000, entry: 0x4d703e, layouts: BLAZBLUE, script: None },
+    Game { id: "kof98um", title: "The King of Fighters '98 Ultimate Match", board: "Type X", year: 2008, publisher: "SNK Playmore", size: 0x18e5000, entry: 0x5b5250, layouts: KOF, script: None },
+    Game { id: "kofmira", title: "The King of Fighters: Maximum Impact Regulation A", board: "Type X2", year: 2007, publisher: "SNK Playmore", size: 0x1c3b000, entry: 0x79aba1, layouts: KOF, script: None },
+    Game { id: "sse", title: "Samurai Shodown: Edge of Destiny", board: "Type X2", year: 2008, publisher: "SNK Playmore", size: 0x3344000, entry: 0x4d9fa0, layouts: SSE, script: None },
+    Game { id: "goketsuji", title: "Gouketsuji Ichizoku Matsuri Senzo Kuyou", board: "Type X2", year: 2012, publisher: "Atlus", size: 0x106a6000, entry: 0x40390a, layouts: GOKETSUJI, script: None },
+    Game { id: "kof2002um", title: "The King of Fighters 2002 Unlimited Match", board: "Type X2", year: 2011, publisher: "SNK Playmore", size: 0xbe3b000, entry: 0x776987, layouts: KOF, script: None },
+    Game { id: "kof98umfe", title: "The King of Fighters '98 Ultimate Match Final Edition", board: "Type X2", year: 2011, publisher: "SNK Playmore", size: 0x1a0c000, entry: 0x41f546, layouts: KOF, script: None },
+    Game { id: "hsf2", title: "Hyper Street Fighter II: The Anniversary Edition", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x39f0000, entry: 0xada0a2, layouts: CAPCOM, script: None },
+    Game { id: "aquapazza", title: "Aquapazza: Aquaplus Dream Match", board: "NESiCAxLive", year: 2011, publisher: "Aquaplus / Examu", size: 0x4f6000, entry: 0x54dc46, layouts: BLAZBLUE, script: None },
+    Game { id: "ikaruga", title: "Ikaruga", board: "NESiCAxLive", year: 2013, publisher: "Treasure", size: 0x581000, entry: 0x4cd2f2, layouts: PLAIN, script: None },
+    Game { id: "chaoscode", title: "Chaos Code", board: "NESiCAxLive", year: 2011, publisher: "FK Digital / Arc System Works", size: 0x38e000, entry: 0x4c793d, layouts: BLAZBLUE, script: None },
+    Game { id: "vsav", title: "Vampire Savior: The Lord of Vampire", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x37c0000, entry: 0xaeca42, layouts: CAPCOM, script: None },
+    Game { id: "sfiii3", title: "Street Fighter III 3rd Strike: Fight for the Future", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x57ea000, entry: 0xa8c1fa, layouts: CAPCOM, script: None },
+    Game { id: "sfz3", title: "Street Fighter Zero 3", board: "NESiCAxLive", year: 2014, publisher: "Capcom", size: 0x37e0000, entry: 0xb1325f, layouts: CAPCOM, script: None },
+    Game { id: "yatagarasu", title: "Yatagarasu", board: "NESiCAxLive", year: 2013, publisher: "Yatagarasu team / Nesica", size: 0x4d8000, entry: 0x669bfd, layouts: BLAZBLUE, script: None },
+    Game { id: "eneins", title: "En-Eins Perfektewelt", board: "NESiCAxLive", year: 2012, publisher: "Eolia / Taito", size: 0x19df000, entry: 0x48059c, layouts: BLAZBLUE, script: None },
+    Game { id: "raiden3", title: "Raiden III", board: "NESiCAxLive", year: 2011, publisher: "MOSS", size: 0x287000, entry: 0x452f28, layouts: PLAIN, script: None },
+    Game { id: "raiden4", title: "Raiden IV", board: "NESiCAxLive", year: 2011, publisher: "MOSS", size: 0x4a95000, entry: 0x4e29f2, layouts: PLAIN, script: None },
+    Game { id: "akaikatana", title: "Akai Katana Shin", board: "NESiCAxLive", year: 2012, publisher: "Cave", size: 0x29f3000, entry: 0x44538a, layouts: PLAIN, script: None },
+    Game { id: "chaosbreaker", title: "Chaos Breaker", board: "NESiCAxLive", year: 2011, publisher: "Taito", size: 0x1e9000, entry: 0x44b5c6, layouts: BLAZBLUE, script: None },
+    Game { id: "senjinaleste", title: "Senjin Aleste", board: "ALL.Net P-ras Multi (port natif)", year: 2019, publisher: "M2", size: 0, entry: 0, layouts: PLAIN, script: Some("aleste-deck.sh") },
 ];
 
 impl Game {
@@ -93,6 +97,10 @@ impl Game {
         format!("x2-{:08x}-{:08x}.so", self.size, self.entry)
     }
 }
+
+/// Other versions of a listed game, identified as it: (id, SizeOfImage, entry). Chaos Breaker's
+/// Type X release (2004); the catalog entry is its NESiCAxLive re-release (2011).
+pub const ALIASES: &[(&str, u32, u32)] = &[("chaosbreaker", 0x1c9000, 0x447091)];
 
 pub fn by_id(id: &str) -> Option<&'static Game> {
     GAMES.iter().find(|g| g.id == id)
@@ -133,6 +141,12 @@ pub fn find_exe(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// The supported game in `dir` and its executable.
 pub fn identify(dir: &Path) -> Result<(&'static Game, PathBuf), String> {
+    // a native port: its start script (the "executable" here)
+    for game in GAMES {
+        if let Some(script) = game.script.map(|s| dir.join(s)).filter(|s| s.is_file()) {
+            return Ok((game, script));
+        }
+    }
     let mut seen = false;
     for name in EXE_NAMES {
         let Some(exe) = find_exe(dir, name) else {
@@ -141,6 +155,9 @@ pub fn identify(dir: &Path) -> Result<(&'static Game, PathBuf), String> {
         seen = true;
         if let Some((size, entry)) = pe_identity(&exe) {
             if let Some(game) = GAMES.iter().find(|g| g.size == size && g.entry == entry) {
+                return Ok((game, exe));
+            }
+            if let Some(game) = ALIASES.iter().find(|a| a.1 == size && a.2 == entry).and_then(|a| by_id(a.0)) {
                 return Ok((game, exe));
             }
         }
@@ -238,6 +255,19 @@ mod tests {
         assert_eq!(identify(&dir).unwrap().0.id, "bbct"); // unknown game.exe, known launcher.exe
         std::fs::remove_file(dir.join("launcher.exe")).unwrap();
         assert!(identify(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_native_port_is_identified_by_its_script() {
+        let dir = std::env::temp_dir().join(format!("x2-native-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("aleste-deck.sh"), "#!/bin/bash\n").unwrap();
+        let (game, script) = identify(&dir).unwrap();
+        assert_eq!(game.id, "senjinaleste");
+        assert_eq!(script, dir.join("aleste-deck.sh"));
+        assert_eq!(detect(&dir).unwrap().id, "senjinaleste");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

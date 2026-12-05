@@ -198,7 +198,10 @@ void x2_exit_process(u32 code) {
     }
     _exit((int)code);
 }
-static void ExitProcess(X2Cpu *c) { x2_exit_process(ARG(0)); }
+static void ExitProcess(X2Cpu *c) {
+    x2_log("ExitProcess from %08x (stack %08x %08x %08x %08x %08x %08x)", RD32(c->esp), RD32(c->esp + 8), RD32(c->esp + 12), RD32(c->esp + 16), RD32(c->esp + 20), RD32(c->esp + 24), RD32(c->esp + 28));
+    x2_exit_process(ARG(0));
+}
 static void TerminateProcess(X2Cpu *c) { x2_exit_process(ARG(1)); }
 static void CreateProcessA(X2Cpu *c) {
     x2_log("CreateProcessA(\"%s\", \"%s\") refused", ARG(0) ? GSTR(ARG(0)) : "", ARG(1) ? GSTR(ARG(1)) : "");

@@ -1,5 +1,20 @@
 import { create } from "zustand";
 
+/** The launcher's look: "night" (the arcade at night) or "taito" (Taito Station). */
+export type Skin = "night" | "taito";
+const SKIN_KEY = "x2.skin";
+export const storedSkin = (): Skin => {
+  try {
+    return localStorage.getItem(SKIN_KEY) === "night" ? "night" : "taito";
+  } catch {
+    return "taito";
+  }
+};
+/** <html data-skin> drives the CSS (index.css) */
+export const applySkin = (skin: Skin) => {
+  document.documentElement.dataset.skin = skin;
+};
+
 export type Page = "account" | "library" | "game" | "export" | "tools" | "log" | "about";
 
 interface Ui {
@@ -12,6 +27,8 @@ interface Ui {
   go: (page: Page, gameId?: string) => void;
   setMenuHidden: (hidden: boolean) => void;
   setMenuPeek: (peek: boolean) => void;
+  skin: Skin;
+  setSkin: (skin: Skin) => void;
 }
 
 // "#tools", "#game:kof13": open on that page (screenshots of the browser preview)
@@ -42,4 +59,14 @@ export const useUi = create<Ui>((set) => ({
     set({ menuHidden, menuPeek: false });
   },
   setMenuPeek: (menuPeek) => set({ menuPeek }),
+  skin: storedSkin(),
+  setSkin: (skin) => {
+    try {
+      localStorage.setItem(SKIN_KEY, skin);
+    } catch {
+      /* kept for this session only */
+    }
+    applySkin(skin);
+    set({ skin });
+  },
 }));

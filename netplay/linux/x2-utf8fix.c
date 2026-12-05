@@ -13,6 +13,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <stdarg.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -697,7 +698,8 @@ static void hook_detclock(void) {
  *                              l'hôte : les deux côtés s'envoient des paquets, ce qui ouvre la plupart
  *                              des box/routeurs sans redirection de port)
  *   X2NET_PORT=7200            port UDP local (défaut 7200)
- *   X2NET_DELAY=3              délai en images, choisi par l'hôte (1-15 ; +1 par ~16 ms de ping)
+ *   X2NET_DELAY=3              délai en images de CE joueur (0-15 ; +1 par ~16 ms de ping) : chacun
+ *                              retarde ses propres boutons ; sans X2NET_DELAY, l'invité prend celui de l'hôte
  * Les deux consoles font tourner le jeu entier et n'échangent que les boutons : à la fin de chaque
  * image (x2_guest_clock_frame), on envoie les boutons locaux pour l'image n + délai et on attend ceux
  * de l'autre pour l'image n, puis on écrit l'état JVS des deux joueurs (jvs_set_inputs n'écrit plus
@@ -732,6 +734,7 @@ static int net_on, np_side, np_fd = -1, np_state; /* état : 0 connexion, 1 en j
 static struct sockaddr_in np_peer;
 static int np_have_peer, np_got_hello, np_peer_ok, np_desync, np_goketsuji;
 static uint32_t np_delay = 3, np_seed, np_seeds, np_game;
+static int np_delay_set; /* X2NET_DELAY donné : ce joueur garde son délai */
 static uint32_t np_cfg; /* empreinte des réglages de boutons du jeu (doivent être identiques) */
 static pthread_mutex_t np_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t np_cond = PTHREAD_COND_INITIALIZER;
@@ -844,7 +847,7 @@ static void *np_rx(void *arg) {
                     fprintf(stderr, "[x2-net] réglages des boutons différents sur l'autre console (drive_d/save/20111031/key_config) : "
                                     "copiez ce dossier d'une console à l'autre, ou faites « retour aux réglages par défaut » des deux côtés\n");
             } else {
-                if (np_side == 2 && np_state == 0) { np_seed = p.b; np_delay = p.c; }
+                if (np_side == 2 && np_state == 0) { np_seed = p.b; if (!np_delay_set) np_delay = p.c; }
                 np_got_hello = 1;
                 if (p.d) np_peer_ok = 1;
                 if (np_state == 1 || !p.d) np_hello();
@@ -1059,19 +1062,9 @@ static void np_time_get(void *cpu) {
 #define RK_N 46
 #define RK_EW 160
 #define RK_EH 60
-static const char *const rk_names[RK_N] = {"Beginner", "9th kyu", "8th kyu", "7th kyu", "6th kyu", "5th kyu", "4th kyu", "3rd kyu", "2nd kyu", "1st kyu",
-    "1st dan", "2nd dan", "3rd dan", "Initiate", "Mentor", "Expert", "Grand Master", "Brawler", "Marauder", "Fighter", "Vanguard",
-    "Warrior", "Vindicator", "Juggernaut", "Usurper", "Vanquisher", "Destroyer", "Savior", "Overlord", "Genbu", "Byakko", "Seiryu", "Suzaku",
-    "Mighty Ruler", "Revered Ruler", "Divine Ruler", "Eternal Ruler", "Fujin", "Raijin", "Yaksa", "Ryujin", "Emperor", "Tekken King",
-    "Tekken God", "True Tekken God", "Tekken God Prime"};
+#include "x2-rkname.h"
 static int rk_need(int r) { /* points pour passer au rang suivant */
     return r == 0 ? 100 : r <= 9 ? 200 : r <= 12 ? 300 : r <= 16 ? 450 : r <= 20 ? 600 : r <= 24 ? 750 : r <= 28 ? 900 : r <= 32 ? 1050 : r <= 36 ? 1200 : r <= 40 ? 1350 : 1500;
-}
-static const char *rk_ord(int k) { return k % 100 >= 11 && k % 100 <= 13 ? "th" : k % 10 == 1 ? "st" : k % 10 == 2 ? "nd" : k % 10 == 3 ? "rd" : "th"; }
-static void rk_label(int r, char *b, size_t n) {
-    if (r <= 0) snprintf(b, n, "Beginner");
-    else if (r <= 9) snprintf(b, n, "%d%s kyu", 10 - r, rk_ord(10 - r));
-    else snprintf(b, n, "%d%s Dan", r - 9, rk_ord(r - 9));
 }
 typedef struct { int rank, pts, wins, losses, valid; char name[24]; } RkProf;
 static RkProf rk_me, rk_op;
@@ -1081,6 +1074,27 @@ static volatile int rk_l3, rk_r3; /* L3 / R3 vus pendant l'image (st_pad_bits) *
 static int rk_l3n, rk_r3n;
 static uint64_t rk_show_until;
 static char rk_msg[96];
+/* Pseudos, rangs, avatars et emblèmes dessinés par le lecteur (match_hud.c, x2_hud_set), en haut pendant
+ * tout le match ; messages seulement en réaction (déclarations, résultat). Lecteur ancien : bandeau du bas. */
+typedef struct {
+    int version, valid[2];
+    char name[2][32], rank[2][32];
+    const unsigned char *avatar[2], *emblem[2];
+    char msg[128];
+    int msg_ms;
+} X2Hud;
+static void (*rk_hud_fn)(const X2Hud *);
+static int rk_hud_dirty = 1, rk_say_ms = -1;
+static char rk_say_txt[128];
+static void rk_say(int ms, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void rk_say(int ms, const char *fmt, ...) { /* verrou pris */
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(rk_say_txt, sizeof rk_say_txt, fmt, ap);
+    va_end(ap);
+    snprintf(rk_msg, sizeof rk_msg, "%s", rk_say_txt);
+    rk_say_ms = ms;
+}
 static uint8_t *rk_emb; /* 46 emblèmes RK_EW x RK_EH RGBA (x2-ranks.rgba) */
 /* mode match du lobby (X2NET_MATCH) : rang initial donné par le serveur (X2RANK_SERVER=rang:points), x2-rank.txt
  * intact, chaque manche concordante écrite sur stderr « [x2-match] <match> <seq> win|loss » pour le launcher ;
@@ -1159,6 +1173,7 @@ static void rk_init(const char *id) {
         const char *sv = getenv("X2RANK_SERVER");
         if (sv && sscanf(sv, "%d:%d", &r, &p) == 2) rk_me.rank = r < 0 ? 0 : r >= RK_N ? RK_N - 1 : r, rk_me.pts = p < 0 ? 0 : p;
         rk_av_me = rk_load_avatar("X2NET_AVATAR"), rk_av_op = rk_load_avatar("X2NET_OP_AVATAR");
+        rk_hud_fn = (void (*)(const X2Hud *))dlsym(RTLD_DEFAULT, "x2_hud_set"); /* absent : lecteur 0.8, bandeau du bas */
     } else rk_load();
     rk_me.valid = 1;
     char path[1024];
@@ -1191,6 +1206,25 @@ static void rk_send_claim(int seq, int claim) {
     p.a = (uint32_t)seq, p.b = (uint32_t)claim;
     np_sendto(&p, 0);
 }
+static void rk_hud_push(void) { /* verrou pris ; profils changés ou message à dire */
+    if (!rk_hud_fn || !rk_match[0] || (!rk_hud_dirty && rk_say_ms < 0)) return;
+    X2Hud h;
+    memset(&h, 0, sizeof h);
+    h.version = 1;
+    const RkProf *pr[2] = {np_side == 1 ? &rk_me : &rk_op, np_side == 1 ? &rk_op : &rk_me};
+    const uint8_t *av[2] = {np_side == 1 ? rk_av_me : rk_av_op, np_side == 1 ? rk_av_op : rk_av_me};
+    for (int i = 0; i < 2; i++) {
+        h.valid[i] = pr[i]->valid;
+        snprintf(h.name[i], sizeof h.name[i], "%s", pr[i]->name);
+        rk_label(pr[i]->rank, h.rank[i], sizeof h.rank[i]);
+        h.avatar[i] = av[i];
+        h.emblem[i] = rk_emb ? rk_emb + (size_t)pr[i]->rank * RK_EW * RK_EH * 4 : NULL;
+    }
+    h.msg_ms = rk_say_ms;
+    if (rk_say_ms > 0) snprintf(h.msg, sizeof h.msg, "%s", rk_say_txt);
+    rk_say_ms = -1, rk_hud_dirty = 0;
+    rk_hud_fn(&h);
+}
 static void rk_show(int sec) { rk_show_until = np_now() + (uint64_t)sec * 1000000000ull; rk_dirty = 1; }
 static void rk_apply(int won) { /* verrou pris */
     int diff = rk_op.valid ? rk_op.rank - rk_me.rank : 0, old = rk_me.rank, d;
@@ -1219,6 +1253,8 @@ static void rk_apply(int won) { /* verrou pris */
     rk_peer_has_mine = 0; /* renvoyer le profil à jour */
     rk_send_profile();
     rk_show(8);
+    rk_hud_dirty = 1;
+    rk_say(8000, "%s", rk_msg);
 }
 static void rk_check(void) { /* deux déclarations du même match : concordantes ou non */
     if (!rk_my_claim || !rk_op_claim) return;
@@ -1227,7 +1263,7 @@ static void rk_check(void) { /* deux déclarations du même match : concordantes
         rk_apply(rk_my_claim == 1);
         rk_seq++;
     } else {
-        snprintf(rk_msg, sizeof rk_msg, "Désaccord sur le résultat : non compté");
+        rk_say(6000, "Désaccord sur le résultat : non compté");
         rk_show(6);
     }
     rk_my_claim = rk_op_claim = 0;
@@ -1242,7 +1278,7 @@ static void rk_rx(const NpPkt *p) { /* np_rx, verrou pris */
         rk_op.valid = 1;
         if (p->first & 1) rk_peer_has_mine = 1;
         else rk_send_profile();
-        rk_dirty = 1;
+        rk_dirty = 1, rk_hud_dirty = 1;
         if (first) {
             char lb[32];
             rk_label(rk_op.rank, lb, sizeof lb);
@@ -1251,10 +1287,16 @@ static void rk_rx(const NpPkt *p) { /* np_rx, verrou pris */
         }
     } else if (p->type == NP_RESULT) {
         if ((int)p->a == rk_seq && p->b >= 1 && p->b <= 2) {
-            if (!rk_op_claim) { rk_op_claim = (int)p->b; rk_show(6); }
+            if (!rk_op_claim) {
+                rk_op_claim = (int)p->b;
+                rk_show(6);
+                if (!rk_my_claim)
+                    rk_say(6000, "L'adversaire déclare %s : confirmez avec %s", rk_op_claim == 1 ? "sa victoire" : "sa défaite", rk_op_claim == 1 ? "R3" : "L3");
+            }
             rk_check();
         } else if ((int)p->a == rk_seq - 1 && rk_prev_claim) rk_send_claim(rk_seq - 1, rk_prev_claim); /* l'autre n'a pas eu la nôtre */
     }
+    rk_hud_push();
 }
 /* Fin de combat lue dans la mémoire du jeu (section 13 : comment la trouver) : les pastilles de victoire
  * à côté des barres de vie sont un compteur de manches gagnées par joueur. Le combat est fini quand l'un
@@ -1296,19 +1338,23 @@ static void rk_frame(uint64_t n) { /* np_step, verrou pris, une fois par image *
     rk_l3n = rk_l3 ? rk_l3n + 1 : 0, rk_r3n = rk_r3 ? rk_r3n + 1 : 0;
     rk_l3 = rk_r3 = 0;
     if (rk_l3n || rk_r3n) { if (np_now() + 2000000000ull > rk_show_until) rk_show(2); }
+    if (!rk_at && !rk_my_claim && (rk_l3n == 1 || rk_r3n == 1))
+        rk_say(2000, "%s maintenu : %s", rk_l3n ? "L3" : "R3", rk_l3n ? "j'ai gagné" : "j'ai perdu");
     if (rk_at && (rk_l3n || rk_r3n)) { /* ce jeu se lit tout seul : pas de déclaration */
         rk_l3n = rk_r3n = 0;
-        snprintf(rk_msg, sizeof rk_msg, "Résultat automatique : rien à déclarer");
+        if (rk_say_ms < 0 && strcmp(rk_msg, "Résultat automatique : rien à déclarer")) rk_say(3000, "Résultat automatique : rien à déclarer");
         rk_show(3);
     }
     if (!rk_my_claim && (rk_l3n == 60 || rk_r3n == 60)) {
         rk_my_claim = rk_l3n == 60 ? 1 : 2;
-        snprintf(rk_msg, sizeof rk_msg, "Déclaré : %s. En attente de l'adversaire...", rk_my_claim == 1 ? "victoire" : "défaite");
+        rk_say(8000, "Déclaré : %s. En attente de l'adversaire...", rk_my_claim == 1 ? "victoire" : "défaite");
         rk_send_claim(rk_seq, rk_my_claim);
         rk_show(8);
         rk_check();
     }
     if (rk_my_claim && n % 30 == 0) { rk_send_claim(rk_seq, rk_my_claim); if (np_now() + 1000000000ull > rk_show_until) rk_show(2); }
+    if (rk_my_claim && n % 240 == 0) rk_say(6000, "Déclaré : %s. En attente de l'adversaire...", rk_my_claim == 1 ? "victoire" : "défaite");
+    rk_hud_push();
 }
 
 /* (13) Outils pour trouver la fin de combat d'un jeu, hors ligne (memwatch.sh) :
@@ -1505,7 +1551,7 @@ static void rk_avatar(uint8_t *px, int bw, int bh, int x, int y, int h, const ui
 static void rk_draw(int32_t x, int32_t y, int32_t w, int32_t h) { /* fil du rendu */
     static uint32_t tex;
     static int tw, th, ready;
-    if (!rk_on || w <= 0 || h <= 0) return;
+    if (!rk_on || w <= 0 || h <= 0 || (rk_hud_fn && rk_match[0])) return; /* le lecteur dessine (match_hud.c) */
     uint64_t now = np_now();
     if (now >= rk_show_until) return;
     int bh = h / 9 < 44 ? 44 : h / 9, bw = w;
@@ -1616,7 +1662,7 @@ static void hook_netplay(void) {
     np_time = (uint64_t (*)(void))a[11]; np_tick = (HostFn)a[13];
     np_game_var = (const void **)a[14];
     const char *d = getenv("X2NET_DELAY");
-    if (d && atoi(d) >= 1 && atoi(d) <= 15) np_delay = (uint32_t)atoi(d);
+    if (d && *d >= '0' && *d <= '9' && atoi(d) <= 15) np_delay = (uint32_t)atoi(d), np_delay_set = 1;
     int port = getenv("X2NET_PORT") && atoi(getenv("X2NET_PORT")) > 0 ? atoi(getenv("X2NET_PORT")) : 7200;
     const char *peer = getenv("X2NET_PEER");
     if (peer && *peer) {

@@ -9,7 +9,9 @@ export interface Profile {
   best: { game: string; rank: number } | null;
   recent: RecentMatch[];
 }
-export interface Player { pseudo: string; avatarHash: string | null; status: "online" | "match"; games: string[]; best: { game: string; rank: number } | null }
+export interface Player { pseudo: string; avatarHash: string | null; status: "online" | "match"; games: string[]; best: { game: string; rank: number } | null;
+  /** round trip to the lobby server in ms, measured by the server (null: not measured yet) */
+  ping?: number | null }
 export interface RoundResult { rank: number; pts: number; wins: number; losses: number; delta: number; promoted: boolean; demoted: boolean }
 export interface MatchMsg {
   type: "match";
@@ -36,7 +38,8 @@ export type ServerMsg =
   | MatchMsg
   | { type: "round"; match: string; round: number; state: "counted" | "disputed"; me?: RoundResult }
   | { type: "kicked"; reason: string }
-  | { type: "ok"; what: string };
+  | { type: "ok"; what: string }
+  | { type: "pong"; t: number };
 
 export type ClientMsg =
   | { type: "register" | "login"; pseudo: string; password: string }
@@ -50,4 +53,5 @@ export type ClientMsg =
   | { type: "challenge"; to: string; game: string }
   | { type: "accept" | "decline"; from: string }
   | { type: "result"; match: string; round: number; won: boolean }
-  | { type: "match_end"; match: string };
+  | { type: "match_end"; match: string }
+  | { type: "ping"; t: number };

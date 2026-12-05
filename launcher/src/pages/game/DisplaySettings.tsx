@@ -7,7 +7,7 @@ import { TouchEditor } from "@/pages/game/TouchEditor";
 
 type TouchLayout = "default" | "neogeo" | "custom";
 
-export function DisplaySettings({ game, s, set }: { game: string; s: GameSettings; set: (patch: Partial<GameSettings>) => void }) {
+export function DisplaySettings({ game, s, set, native = false }: { game: string; s: GameSettings; set: (patch: Partial<GameSettings>) => void; native?: boolean }) {
   const { t } = useTranslation();
   const { data } = useAppState();
   // Android: games are always full screen and paced by the display; touch screens get the touch pad
@@ -23,7 +23,7 @@ export function DisplaySettings({ game, s, set }: { game: string; s: GameSetting
   return (
     <Section title={t("game.display.title")}>
       {!android && <SwitchRow title={t("game.display.fullscreen")} checked={s.fullscreen} onChange={(fullscreen) => set({ fullscreen })} />}
-      {!android && <SwitchRow title={t("game.display.vsync")} description={t("game.display.vsyncText")} checked={s.vsync} onChange={(vsync) => set({ vsync })} />}
+      {!android && !native && <SwitchRow title={t("game.display.vsync")} description={t("game.display.vsyncText")} checked={s.vsync} onChange={(vsync) => set({ vsync })} />}
       <SwitchRow title={t("game.display.fps")} description={t("game.display.fpsText")} checked={s.fps} onChange={(fps) => set({ fps })} />
       <SelectRow
         title={t("game.display.scale")}

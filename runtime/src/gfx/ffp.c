@@ -18,7 +18,7 @@
 /* ---- token emitter ----------------------------------------------------------------- */
 enum { RT_TEMP = 0, RT_INPUT = 1, RT_CONST = 2, RT_TEXTURE = 3, RT_RASTOUT = 4, RT_ATTROUT = 5, RT_TEXCRDOUT = 6,
        RT_COLOROUT = 8, RT_SAMPLER = 10 };
-enum { OP_MOV = 1, OP_ADD = 2, OP_SUB = 3, OP_MAD = 4, OP_MUL = 5, OP_RCP = 6, OP_DP3 = 8, OP_DP4 = 9, OP_MAX = 11,
+enum { OP_MOV = 1, OP_ADD = 2, OP_SUB = 3, OP_MAD = 4, OP_MUL = 5, OP_RCP = 6, OP_DP3 = 8, OP_DP4 = 9, OP_MIN = 10, OP_MAX = 11,
        OP_LRP = 18, OP_DCL = 31, OP_TEXLD = 66, OP_DEF = 81 };
 enum { SWZ_XYZW = 0xE4, SWZ_XXXX = 0x00, SWZ_YYYY = 0x55, SWZ_ZZZZ = 0xAA, SWZ_WWWW = 0xFF, SWZ_ZWZW = 0xEE };
 enum { M_X = 1, M_Y = 2, M_Z = 4, M_W = 8, M_XY = 3, M_RGB = 7, M_ALL = 15 };
@@ -199,9 +199,13 @@ int ffp_vertex_shader(uint32_t fvf, const uint32_t texcoord_index[8], uint32_t *
         dst(&e, RT_RASTOUT, 0, M_XY, false);
         src(&e, R(0));
         src(&e, S(RT_TEMP, 1, SWZ_XXXX));
+        /* z clamped to [0, 1], not clipped: Direct3D 9 keeps pre-transformed vertices past the far
+           plane (Raiden IV draws its movie and playfield at z = 192) */
+        ins2(&e, OP_MAX, 2, M_X, S(RT_INPUT, V_POS, SWZ_ZZZZ), zero);
+        ins2(&e, OP_MIN, 2, M_X, S(RT_TEMP, 2, SWZ_XXXX), one);
         put(&e, OP_MUL | 3u << 24);
         dst(&e, RT_RASTOUT, 0, M_Z, false);
-        src(&e, S(RT_INPUT, V_POS, SWZ_ZZZZ));
+        src(&e, S(RT_TEMP, 2, SWZ_XXXX));
         src(&e, S(RT_TEMP, 1, SWZ_XXXX));
         ins1(&e, OP_MOV, RT_RASTOUT, 0, M_W, false, S(RT_TEMP, 1, SWZ_XXXX));
     } else {
@@ -224,7 +228,7 @@ int ffp_vertex_shader(uint32_t fvf, const uint32_t texcoord_index[8], uint32_t *
 
 /* ---- pixel shader -------------------------------------------------------------------- */
 enum { TSS_COLOROP = 1, TSS_COLORARG1 = 2, TSS_COLORARG2 = 3, TSS_ALPHAOP = 4, TSS_ALPHAARG1 = 5, TSS_ALPHAARG2 = 6,
-       TSS_COLORARG0 = 26, TSS_ALPHAARG0 = 27, TSS_RESULTARG = 28, TSS_CONSTANT = 32 };
+       TSS_COLORARG0 = 26, TSS_ALPHAARG0 = 27, TSS_RESULTARG = 28, TSS_CONSTANT = 32, TSS_UNBOUND = FFP_TSS_UNBOUND };
 enum { TOP_DISABLE = 1, TOP_SELECTARG1, TOP_SELECTARG2, TOP_MODULATE, TOP_MODULATE2X, TOP_MODULATE4X, TOP_ADD,
        TOP_ADDSIGNED, TOP_ADDSIGNED2X, TOP_SUBTRACT, TOP_ADDSMOOTH, TOP_BLENDDIFFUSEALPHA, TOP_BLENDTEXTUREALPHA,
        TOP_BLENDFACTORALPHA, TOP_BLENDTEXTUREALPHAPM, TOP_BLENDCURRENTALPHA, TOP_PREMODULATE,
@@ -362,7 +366,7 @@ int ffp_pixel_shader(const uint32_t tss[8][33], uint32_t *out, int cap) {
     dcl(&e, 0, RT_INPUT, 0);
     dcl(&e, 0, RT_INPUT, 1);
     for (int s = 0; s < n; s++)
-        if (stage_samples(tss[s])) {
+        if (stage_samples(tss[s]) && !tss[s][TSS_UNBOUND]) {
             dcl(&e, 0, RT_TEXTURE, s);
             dcl(&e, 2u << 27 /* D3DSTT_2D */, RT_SAMPLER, s);
         }
@@ -377,6 +381,7 @@ int ffp_pixel_shader(const uint32_t tss[8][33], uint32_t *out, int cap) {
     ins1(&e, OP_MOV, RT_TEMP, P_TEMP, M_ALL, false, S(RT_CONST, P_ZERO, SWZ_XYZW));
     for (int s = 0; s < n; s++) {
         const uint32_t *t = tss[s];
+        if (stage_samples(t) && t[TSS_UNBOUND]) continue; /* no texture set: the stage passes CURRENT on */
         if (stage_samples(t)) {
             put(&e, OP_TEXLD | 3u << 24);
             dst(&e, RT_TEMP, P_TEX + s, M_ALL, false);
@@ -405,7 +410,7 @@ int ffp_pixel_shader(const uint32_t tss[8][33], uint32_t *out, int cap) {
 
 uint64_t ffp_pixel_key(const uint32_t tss[8][33]) {
     static const int fields[] = {TSS_COLOROP, TSS_COLORARG1, TSS_COLORARG2, TSS_ALPHAOP, TSS_ALPHAARG1, TSS_ALPHAARG2,
-                                 TSS_COLORARG0, TSS_ALPHAARG0, TSS_RESULTARG, TSS_CONSTANT};
+                                 TSS_COLORARG0, TSS_ALPHAARG0, TSS_RESULTARG, TSS_CONSTANT, TSS_UNBOUND};
     uint64_t h = 1469598103934665603ull;
     int n = stage_count(tss);
     for (int s = 0; s < n; s++)

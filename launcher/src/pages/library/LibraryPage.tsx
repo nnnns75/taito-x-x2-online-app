@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { FolderPlus, FolderSearch, Gamepad2, MessagesSquare, RefreshCw, ShieldCheck } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
-import { Empty, PageHeader, Row, Section } from "@/components/common";
+import { Empty, PageHeader, Row, Section, SectionHeading } from "@/components/common";
 import { Button } from "@/components/ui";
-import { useAction, useAddGame, useAppState, useScanFolder } from "@/hooks";
+import { useAction, useAddGame, useAppState, usePlayerCounts, useScanFolder } from "@/hooks";
 import { api, cn, openUrl, queryClient } from "@/lib";
+import { genreSections, type SectionKey } from "@/lib/genres";
 import { GameCard } from "@/pages/library/GameCard";
-import { useUi } from "@/stores";
+import { useFavorites, useUi } from "@/stores";
 
 const refresh = () => queryClient.invalidateQueries({ queryKey: ["state"] });
 /** the Refresh button: the library and the art (ES-DE media added since shows up) */
@@ -26,6 +27,8 @@ export function LibraryPage() {
   const scanFolder = useScanFolder();
   const allow = useAction(api.allowAllFiles);
   const onAndroid = !!data?.android;
+  const favorites = useFavorites((s) => s.ids);
+  const counts = usePlayerCounts();
   // Android: back from the permission screen, a game or a file manager, the folder may have changed
   useEffect(() => {
     if (!onAndroid) return;
@@ -83,7 +86,24 @@ export function LibraryPage() {
           )}
         </Empty>
       ) : (
-        <div className={cn("grid gap-4 sm:grid-cols-2", menuHidden && "lg:grid-cols-3")}>{data.games.map((g) => <GameCard key={g.id} game={g} />)}</div>
+        [
+          // the games most played on the lobby right now, then the favourites, then by genre
+          {
+            key: "popular" as SectionKey,
+            games: data.games
+              .filter((g) => (counts.get(g.id)?.others ?? 0) > 0) // someone else to play with
+              .sort((a, b) => (counts.get(b.id)?.online ?? 0) - (counts.get(a.id)?.online ?? 0)),
+          },
+          { key: "favorites" as SectionKey, games: favorites.map((id) => data.games.find((g) => g.id === id)).filter((g) => !!g) },
+          ...genreSections(data.games),
+        ]
+          .filter((s) => s.games.length > 0)
+          .map((s) => (
+            <section key={s.key}>
+              <SectionHeading>{t(`library.sections.${s.key}`)}</SectionHeading>
+              <div className={cn("grid gap-4 sm:grid-cols-2", menuHidden && "lg:grid-cols-3")}>{s.games.map((g) => <GameCard key={g.id} game={g} />)}</div>
+            </section>
+          ))
       )}
     </>
   );

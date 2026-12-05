@@ -16,11 +16,13 @@ export function GameSettings({ game }: { game: GameEntry }) {
     save.mutate(next);
   };
   const edit = (patch: Partial<Settings>) => setS({ ...s, ...patch });
+  // a native port: only what it understands (no vsync, no x2-player log level)
+  const native = !!game.info?.script;
   return (
     <>
-      <DisplaySettings game={game.id} s={s} set={set} />
+      <DisplaySettings game={game.id} s={s} set={set} native={native} />
       <ControlSettings game={game} s={s} set={set} />
-      <AdvancedSettings s={s} set={set} edit={edit} />
+      <AdvancedSettings s={s} set={set} edit={edit} native={native} />
     </>
   );
 }

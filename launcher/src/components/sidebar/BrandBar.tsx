@@ -11,7 +11,7 @@ import { useUi } from "@/stores";
 export function BrandBar() {
   const { t } = useTranslation();
   const { data } = useAppState();
-  const { menuHidden, menuPeek, setMenuHidden } = useUi();
+  const { menuHidden, menuPeek, setMenuHidden, skin } = useUi();
   const shown = !menuHidden || menuPeek;
   const narrow = useNarrow();
   // shown for a moment by a controller (menuPeek): the button keeps it
@@ -29,7 +29,7 @@ export function BrandBar() {
           onClick={() => setMenuHidden(shown && !menuPeek)}
           title={label}
           aria-label={label}
-          className="no-drag ml-14 rounded-lg p-1.5 text-muted-foreground transition hover:bg-white/5 hover:text-foreground [&_svg]:size-4"
+          className={cn("no-drag rounded-lg", skin === "taito" ? "ml-0" : "ml-14", " p-1.5 text-muted-foreground transition hover:bg-white/5 hover:text-foreground [&_svg]:size-4")}
         >
           {shown && !menuPeek ? <PanelLeftClose /> : <PanelLeftOpen />}
         </button>

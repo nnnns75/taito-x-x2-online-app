@@ -112,7 +112,7 @@ const KNOWN: [(&str, Source); 17] = [
     ("chaoscode", Source::Steam(536560)),
 ];
 
-fn url_part(s: &str) -> String {
+pub(crate) fn url_part(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
@@ -134,7 +134,7 @@ fn urls(source: &Source) -> Vec<String> {
 
 /// A title's words, lower case, without "the" in front: "The King of Fighters XIII" and
 /// "THE KING OF FIGHTERS XIII" compare equal, "...XII" and "...XIII GLOBAL MATCH" do not.
-fn words(s: &str) -> Vec<String> {
+pub(crate) fn words(s: &str) -> Vec<String> {
     let mut w: Vec<String> = s
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -161,7 +161,7 @@ pub fn folder_title(game: &Path) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-fn client() -> Option<reqwest::Client> {
+pub(crate) fn client() -> Option<reqwest::Client> {
     crate::updates::root_certs(reqwest::Client::builder())
         .https_only(true)
         .connect_timeout(std::time::Duration::from_secs(5))
@@ -173,7 +173,7 @@ fn client() -> Option<reqwest::Client> {
 
 /// The Steam app whose name starts with the title's words (its edition may add some:
 /// "Chaos Code" finds "CHAOS CODE -NEW SIGN OF CATASTROPHE-"), from Steam's store search.
-async fn search(client: &reqwest::Client, title: &str, reached: &mut bool) -> Option<u32> {
+pub(crate) async fn search(client: &reqwest::Client, title: &str, reached: &mut bool) -> Option<u32> {
     let want = words(title);
     if want.is_empty() {
         return None;

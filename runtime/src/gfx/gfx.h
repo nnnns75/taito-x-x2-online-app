@@ -42,6 +42,8 @@ typedef struct {
 #define GFX_MAX_STREAMS 8
 #define GFX_VS_CONSTS 256
 #define GFX_PS_CONSTS 224
+#define GFX_INSTANCE_DATA 0x80000000u
+#define GFX_INDEXED_DATA 0x40000000u
 typedef struct {
     uint32_t rs[256];                     /* D3DRENDERSTATETYPE -> value */
     uint32_t samp[GFX_MAX_SAMPLERS][14];  /* D3DSAMPLERSTATETYPE */
@@ -49,6 +51,9 @@ typedef struct {
     GfxId vs, ps, decl;
     GfxId vb[GFX_MAX_STREAMS];
     uint32_t vb_offset[GFX_MAX_STREAMS], vb_stride[GFX_MAX_STREAMS];
+    /* SetStreamSourceFreq: 0x40000000|n on the geometry stream = n instances, 0x80000000|1 on a
+     * stream = one element per instance (hardware instancing); 0 or 1 = per vertex */
+    uint32_t vb_freq[GFX_MAX_STREAMS];
     GfxId ib;
     uint32_t ib_index_size;
     GfxId rt[4], ds;
@@ -94,6 +99,7 @@ void gfx_set_backbuffer(GfxId id); /* texture that Present() shows */
  * picture's rectangle for a window and an aspect ratio (the backends' presents) */
 void gfx_set_present_area(int32_t x, int32_t y, int32_t w, int32_t h);
 void gfx_present_fit(uint32_t ww, uint32_t wh, float aspect, int32_t *x, int32_t *y, int32_t *w, int32_t *h);
+extern int x2_present_rect[4]; /* the image's last rectangle in the window, set by the presents */
 extern GfxId gfx_backbuffer;       /* read by the backends */
 uint64_t gfx_frame_count(void);
 void gfx_request_capture(void); /* log every draw of the next replayed frame */

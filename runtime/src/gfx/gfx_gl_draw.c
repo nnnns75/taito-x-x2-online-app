@@ -618,6 +618,10 @@ static u32 warned_no_shader;
 void gfx_gl_draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexed, s32 base, const u8 *up_verts,
                  u32 up_stride, const u8 *up_idx, u32 up_isz) {
     if (!draw_inited) draw_init();
+    u32 ninst = 1; /* hardware instancing: the count set on the geometry stream */
+    if (!up_verts)
+        for (int s = 0; s < GFX_MAX_STREAMS; s++)
+            if (st->vb_freq[s] & GFX_INDEXED_DATA && (st->vb_freq[s] & 0xFFFFFF)) ninst = st->vb_freq[s] & 0xFFFFFF;
     extern bool gfx_gl_drawlog;
     if (gfx_gl_drawlog)
         x2_log("draw prim %u start %u count %u idx %d up %d / vs %u ps %u decl %u rt0 %u rt1 %u ds %u tex0 %u tex1 %u "
@@ -799,6 +803,7 @@ void gfx_gl_draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
         if (bgra) bgra_mask |= 1u << loc;
         u32 stride;
         uintptr_t off;
+        bool per_inst = !up_verts && st->vb_freq[e->stream] & GFX_INSTANCE_DATA;
         if (up_verts) {
             glBindBuffer(GL_ARRAY_BUFFER, scratch_vbo);
             stride = up_stride;
@@ -809,7 +814,8 @@ void gfx_gl_draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
             const u8 *vsh = gfx_gl_buffer_shadow(st->vb[s], &vsize);
             if (!vsh || vlo < 0) { glDisableVertexAttribArray((GLuint)loc); continue; }
             if (stream_off[s] < 0) { /* copy this stream's vertices once per draw */
-                u64 from = st->vb_offset[s] + (u64)vlo * stride, len = (u64)(vhi - vlo) * stride;
+                u64 from = st->vb_offset[s] + (per_inst ? 0 : (u64)vlo * stride),
+                    len = (u64)(per_inst ? ninst : vhi - vlo) * stride;
                 if (from >= vsize) { glDisableVertexAttribArray((GLuint)loc); continue; }
                 if (from + len > vsize) len = vsize - from;
                 u32 pos = ring_put(0, vsh + from, (u32)len, 16);
@@ -823,9 +829,10 @@ void gfx_gl_draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
             if (!b) { glDisableVertexAttribArray((GLuint)loc); continue; }
             glBindBuffer(GL_ARRAY_BUFFER, b);
             stride = st->vb_stride[e->stream];
-            off = st->vb_offset[e->stream] + e->offset + (indexed ? (uintptr_t)((s64)base * stride) : 0);
+            off = st->vb_offset[e->stream] + e->offset + (indexed && !per_inst ? (uintptr_t)((s64)base * stride) : 0);
         }
         glEnableVertexAttribArray((GLuint)loc);
+        glVertexAttribDivisor((GLuint)loc, per_inst ? 1 : 0);
         glVertexAttribPointer((GLuint)loc, size, type, norm, (GLsizei)stride, (const void *)off);
     }
     if (pg->bgra >= 0) glUniform1i(pg->bgra, (GLint)bgra_mask);
@@ -847,19 +854,20 @@ void gfx_gl_draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
     } else if (stream) {
         if (indexed) {
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ring_buf[1]);
-            glDrawElementsBaseVertex(mode, (GLsizei)n, isz == 4 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
-                                     (const void *)(uintptr_t)ring_ioff, base_vertex);
+            glDrawElementsInstancedBaseVertex(mode, (GLsizei)n, isz == 4 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                                              (const void *)(uintptr_t)ring_ioff, (GLsizei)ninst, base_vertex);
         } else {
-            glDrawArrays(mode, 0, (GLsizei)n); /* ring holds vertices from `start` on */
+            glDrawArraysInstanced(mode, 0, (GLsizei)n, (GLsizei)ninst); /* ring holds vertices from `start` on */
         }
     } else if (indexed) {
         GLuint ib = gfx_gl_buffer(st->ib);
         if (!ib) return;
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib);
         u32 isz = st->ib_index_size ? st->ib_index_size : 2;
-        glDrawElements(mode, (GLsizei)n, isz == 4 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT, (const void *)(uintptr_t)(start * isz));
+        glDrawElementsInstanced(mode, (GLsizei)n, isz == 4 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                                (const void *)(uintptr_t)(start * isz), (GLsizei)ninst);
     } else {
-        glDrawArrays(mode, (GLint)start, (GLsizei)n);
+        glDrawArraysInstanced(mode, (GLint)start, (GLsizei)n, (GLsizei)ninst);
     }
     if (gfx_gl_drawlog) {
         GLenum err = glGetError();

@@ -1,7 +1,7 @@
 /* Overlays over the game image (overlay.h): the FPS counter and the touch pad, shared by the
  * standalone player and the libretro core. Quads go to GL directly, or to the Vulkan / Metal
  * backend's queue, drawn with its next present (standalone) or output image (core).
- * Modes: 0 ring, 1 label (texture alpha x colour), 2 opaque texture. */
+ * Modes: 0 ring, 1 label (texture alpha x colour), 2 opaque texture, 3 RGBA texture x alpha. */
 #include "overlay.h"
 
 #include <math.h>
@@ -55,6 +55,7 @@ static void gl_init(void) {
         "in vec2 uv;\nuniform sampler2D img;\nuniform vec4 col;\nuniform int mode;\nout vec4 o;\n"
         "void main() {\n"
         "  if (mode == 2) { o = vec4(texture(img, uv).rgb, 1.0); return; }\n"
+        "  if (mode == 3) { vec4 t = texture(img, uv); o = vec4(t.rgb, t.a * col.a); return; }\n"
         "  if (mode == 1) { o = vec4(col.rgb, texture(img, uv).a * col.a); return; }\n"
         "  float d = length(uv * 2.0 - 1.0);\n"
         "  float a = (1.0 - smoothstep(0.92, 1.0, d)) * (d > 0.86 ? 1.0 : 0.35);\n"
@@ -123,6 +124,13 @@ static void ov_quad(int th, float x, float y, float w, float h, u32 tex, int mod
     glUniform4f(ov_col, r, g, b, a);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDisable(GL_BLEND);
+}
+
+/* for match_hud.c (pseudos and ranks during a lobby match) */
+void (*x2_ov_lost_hook)(void);
+u32 x2_ov_tex(u32 old, const u8 *rgba, u32 w, u32 h) { return ov_tex(old, rgba, w, h); }
+void x2_ov_quad(int th, float x, float y, float w, float h, u32 tex, int mode, float r, float g, float b, float a) {
+    ov_quad(th, x, y, w, h, tex, mode, r, g, b, a);
 }
 
 /* ---- text: a built-in 5x7 font ---- */
@@ -240,6 +248,7 @@ void x2_ov_lost(void) {
     ov_vao = 0;
     fps_tex = 0;
     for (int i = 0; i < TC_COUNT; i++) tctl[i].tex = 0;
+    if (x2_ov_lost_hook) x2_ov_lost_hook();
 }
 
 void x2_touch_relabel(void) {

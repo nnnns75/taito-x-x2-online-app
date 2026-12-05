@@ -11,9 +11,12 @@
 
 #include "../core.h"
 #include "../jvs.h"
+#include "x2/recomp.h"
 
 static u32 regs[0x4400 / 4]; /* 0x0000-0x43ff, word-indexed */
 static bool trace = false;
+
+static bool yata_one_board(void) { return x2_game && x2_game->id && !strcmp(x2_game->id, "yatagarasu"); }
 
 static u32 *reg(u32 r) { return r < sizeof regs && !(r & 3) ? &regs[r / 4] : NULL; }
 
@@ -28,6 +31,10 @@ static u32 input_word(int node) {
     u32 w = node == 0 && sys & JVS_SYS_TEST ? 0x40u : 0;
     for (int k = 0; k < 14; k++)
         if (p[node] & (1u << (15 - k))) w |= 1u << pos[k];
+    /* Yatagarasu: one board, its node carrying both players (player 2 one bit higher) */
+    if (node == 0 && yata_one_board())
+        for (int k = 0; k < 14; k++)
+            if (p[1] & (1u << (15 - k))) w |= 1u << (pos[k] + 1);
     return w;
 }
 /* (index, &handle, &status) */
@@ -38,7 +45,9 @@ static void Open(X2Cpu *c) {
     /* both nodes linked (bytes 0 and 2 set; byte 2 >= 3 flags the status as new, and the game
        writes 0 back once it has taken it) */
     *reg(0x4000) = 0x00030001;
-    *reg(0x4004) = 0x00030001;
+    /* Yatagarasu has one board (both players on node 1): a second linked node makes its count
+       differ from the boards it enumerated, and it closes itself to run the test mode */
+    *reg(0x4004) = yata_one_board() ? 0 : 0x00030001;
     x2_log("idmac: board %u opened", ARG(0));
     RET(0);
 }

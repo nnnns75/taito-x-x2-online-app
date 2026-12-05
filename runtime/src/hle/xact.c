@@ -235,10 +235,16 @@ typedef struct Cue {
     SoundBank *sb;
     u16 index, category;
     bool started, paused, done, owned;
+    bool stop_sent; /* XACTNOTIFICATIONTYPE_CUESTOP handled for this cue */
     float volume;
     struct Cue *next;
 } Cue;
 static Cue *cues;
+#define NOTIFY_CUESTOP 3u
+#define NOTIFY_PERSIST 0x01u
+typedef struct { u8 type, flags; u32 sb, cue, ctx; u16 cue_index; } NotifyReg;
+static NotifyReg regs[256];
+static u32 nregs;
 
 typedef struct Voice {
     Cue *cue;
@@ -531,7 +537,7 @@ static u32 vt_engine, vt_sb, vt_wb, vt_cue;
 
 static void C_Play(X2Cpu *c) {
     Cue *cue = COM_THIS(Cue);
-    if (!cue) { RET(E_FAIL); return; }
+    if (!cue) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     pthread_mutex_lock(&xa_lock);
     if (!cue->started) cue_start(cue);
     pthread_mutex_unlock(&xa_lock);
@@ -539,7 +545,7 @@ static void C_Play(X2Cpu *c) {
 }
 static void C_Stop(X2Cpu *c) {
     Cue *cue = COM_THIS(Cue);
-    if (!cue) { RET(E_FAIL); return; }
+    if (!cue) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     pthread_mutex_lock(&xa_lock);
     cue_stop_voices(cue);
     cue->started = cue->done = true;
@@ -548,7 +554,7 @@ static void C_Stop(X2Cpu *c) {
 }
 static void C_GetState(X2Cpu *c) {
     Cue *cue = COM_THIS(Cue);
-    if (!cue || !ARG(1)) { RET(E_FAIL); return; }
+    if (!cue || !ARG(1)) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     pthread_mutex_lock(&xa_lock);
     u32 st = !cue->started ? XACT_CUESTATE_PREPARED
            : cue_playing(cue) ? (cue->paused ? XACT_CUESTATE_PAUSED : XACT_CUESTATE_PLAYING)
@@ -559,7 +565,7 @@ static void C_GetState(X2Cpu *c) {
 }
 static void C_Destroy(X2Cpu *c) {
     u32 g = ARG(0);
-    if (!x2_com_get(g)) { RET(E_FAIL); return; }
+    if (!x2_com_get(g)) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     while (x2_com_release(g)) {}
     RET(S_OK);
 }
@@ -568,6 +574,9 @@ static void cue_destroy(X2ComObj *o) {
     pthread_mutex_lock(&xa_lock);
     cue_stop_voices(cue);
     cue_unlink(cue);
+    for (u32 i = 0; i < nregs;) /* its registrations go with it (the guest address is reused) */
+        if (cue->com.guest && regs[i].cue == cue->com.guest) regs[i] = regs[--nregs];
+        else i++;
     pthread_mutex_unlock(&xa_lock);
     free(cue);
 }
@@ -582,7 +591,7 @@ static void cue_props(SoundBank *sb, u32 i, u32 p);
    (category, priority, pitch, volume, tracks), zero but for the category */
 static void C_GetProperties(X2Cpu *c) {
     Cue *cue = COM_THIS(Cue);
-    if (!cue || !ARG(1)) { RET(E_FAIL); return; }
+    if (!cue || !ARG(1)) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     u32 p = x2_heap_alloc(0, 320, true);
     cue_props(cue->sb, cue->index, p + 4);
     WR16(p + 4 + 268 + 16, cue->category);
@@ -612,7 +621,7 @@ static void SB_GetNumCues(X2Cpu *c) {
 }
 static void SB_GetCueProperties(X2Cpu *c) {
     SoundBank *sb = COM_THIS(SoundBank);
-    if (!sb || IDX(1) >= sb->ncues || !ARG(2)) { RET(XACTENGINE_E_INVALIDARG); return; }
+    if (!sb || IDX(1) >= sb->ncues || !ARG(2)) { x2_log("xact: fail %s line %d", "XACTENGINE_E_INVALIDARG", __LINE__); RET(XACTENGINE_E_INVALIDARG); return; }
     cue_props(sb, IDX(1), ARG(2));
     RET(S_OK);
 }
@@ -663,7 +672,7 @@ static Cue *new_cue(SoundBank *sb, u16 index, bool owned) {
 /* (this, index, flags, time offset, &cue) */
 static void SB_Prepare(X2Cpu *c) {
     SoundBank *sb = COM_THIS(SoundBank);
-    if (!sb || IDX(1) >= sb->ncues || !ARG(4)) { RET(XACTENGINE_E_INVALIDARG); return; }
+    if (!sb || IDX(1) >= sb->ncues || !ARG(4)) { x2_log("xact: fail %s line %d", "XACTENGINE_E_INVALIDARG", __LINE__); RET(XACTENGINE_E_INVALIDARG); return; }
     pthread_mutex_lock(&xa_lock);
     sweep();
     Cue *cue = new_cue(sb, (u16)ARG(1), true);
@@ -673,7 +682,7 @@ static void SB_Prepare(X2Cpu *c) {
 }
 static void SB_Play(X2Cpu *c) {
     SoundBank *sb = COM_THIS(SoundBank);
-    if (!sb || IDX(1) >= sb->ncues) { RET(XACTENGINE_E_INVALIDARG); return; }
+    if (!sb || IDX(1) >= sb->ncues) { x2_log("xact: fail %s line %d", "XACTENGINE_E_INVALIDARG", __LINE__); RET(XACTENGINE_E_INVALIDARG); return; }
     pthread_mutex_lock(&xa_lock);
     sweep();
     Cue *cue = new_cue(sb, (u16)ARG(1), ARG(4) != 0);
@@ -718,7 +727,7 @@ static void soundbank_destroy(X2ComObj *o) {
 }
 static void SB_Destroy(X2Cpu *c) {
     u32 g = ARG(0);
-    if (!x2_com_get(g)) { RET(E_FAIL); return; }
+    if (!x2_com_get(g)) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     while (x2_com_release(g)) {}
     RET(S_OK);
 }
@@ -750,7 +759,7 @@ static void wavebank_unlink(X2ComObj *o) {
 }
 static void WB_Destroy(X2Cpu *c) {
     u32 g = ARG(0);
-    if (!x2_com_get(g)) { RET(E_FAIL); return; }
+    if (!x2_com_get(g)) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     while (x2_com_release(g)) {}
     RET(S_OK);
 }
@@ -779,7 +788,7 @@ static void E_GetRendererDetails(X2Cpu *c) { /* (index, XACT_RENDERER_DETAILS: t
 }
 static void E_GetFinalMixFormat(X2Cpu *c) { /* WAVEFORMATEXTENSIBLE: 48 kHz stereo float */
     u32 p = ARG(1);
-    if (!p) { RET(E_FAIL); return; }
+    if (!p) { x2_log("xact: fail %s line %d", "E_FAIL", __LINE__); RET(E_FAIL); return; }
     static const u8 fmt[40] = {0xFE, 0xFF, 2, 0, 0x80, 0xBB, 0, 0, 0, 0xDC, 5, 0, 8, 0, 32, 0, 22, 0, 32, 0, 3, 0, 0, 0,
                                3, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71};
     memcpy(X2P(p), fmt, sizeof fmt);
@@ -796,17 +805,68 @@ static void E_Initialize(X2Cpu *c) {
     x2_log("xact: engine initialized%s", notify_cb ? " (with a notification callback)" : "");
     RET(S_OK);
 }
+/* ---- notifications ------------------------------------------------------------------
+ * Only XACTNOTIFICATIONTYPE_CUESTOP (3) for now: Akai Katana Shin stops a cue and waits,
+ * holding a lock its main thread needs, until the callback has seen the cue stop. Delivered
+ * from DoWork on the game's thread, as XACT does. XACT_NOTIFICATION_DESCRIPTION is packed:
+ * type u8 @0, flags u8 @1, sound bank @2, wave bank @6, cue @10, wave @14, cue index u16 @18,
+ * wave index @20, context @22. */
+typedef struct { u32 ctx, sb, cue; u16 index; } NotifyOut;
+
+static bool reg_matches(const NotifyReg *r, const Cue *cue) {
+    if (r->type != NOTIFY_CUESTOP) return false;
+    if (r->cue) return cue->com.guest && r->cue == cue->com.guest;
+    if (r->sb && (!cue->sb || r->sb != cue->sb->com.guest)) return false;
+    return r->cue_index == 0xFFFFu || r->cue_index == cue->index;
+}
+/* cues that stopped since the last call, matched against the registrations (under xa_lock) */
+static u32 collect_stops(NotifyOut *out, u32 max) {
+    u32 n = 0;
+    for (Cue *cue = cues; cue; cue = cue->next) {
+        if (cue->stop_sent || !cue->started || cue_playing(cue)) continue;
+        cue->stop_sent = true;
+        for (u32 i = 0; i < nregs;) {
+            if (!reg_matches(&regs[i], cue)) { i++; continue; }
+            if (n < max) out[n++] = (NotifyOut){regs[i].ctx, cue->sb ? cue->sb->com.guest : 0, cue->com.guest, cue->index};
+            if (regs[i].cue && !(regs[i].flags & NOTIFY_PERSIST)) regs[i] = regs[--nregs]; /* one-shot */
+            else i++;
+        }
+    }
+    return n;
+}
+static void deliver(X2Cpu *c, const NotifyOut *o, u32 n) {
+    static u32 buf; /* XACT_NOTIFICATION, packed: type @0, timestamp @1, context @5, cue index @9,
+                       sound bank @11, cue @15 */
+    if (!notify_cb || !n) return;
+    if (!buf) buf = x2_heap_alloc(0, 64, true);
+    for (u32 i = 0; i < n; i++) {
+        u8 *b = X2P(buf);
+        memset(b, 0, 32);
+        b[0] = NOTIFY_CUESTOP;
+        u32 ts = (u32)(x2_time_ns() / 1000000ull), v;
+        memcpy(b + 1, &ts, 4);
+        memcpy(b + 5, &o[i].ctx, 4);
+        memcpy(b + 9, &o[i].index, 2);
+        v = o[i].sb; memcpy(b + 11, &v, 4);
+        v = o[i].cue; memcpy(b + 15, &v, 4);
+        if (getenv("X2_XACTLOG")) x2_log("xact: CUESTOP cue %08x index %u ctx %08x", o[i].cue, o[i].index, o[i].ctx);
+        x2_guest_call(c, notify_cb, 1, buf);
+    }
+}
 static void E_DoWork(X2Cpu *c) {
+    NotifyOut out[64];
     pthread_mutex_lock(&xa_lock);
+    u32 n = collect_stops(out, 64);
     sweep();
     pthread_mutex_unlock(&xa_lock);
+    deliver(c, out, n);
     RET(S_OK);
 }
 /* (buffer, size, flags, alloc attributes, &bank) */
 static void E_CreateSoundBank(X2Cpu *c) {
     u32 buf = ARG(1), size = ARG(2);
     const u8 *b = X2P(buf);
-    if (size < 138 || memcmp(b, "SDBK", 4) || !ARG(5)) { RET(XACTENGINE_E_INVALIDARG); return; }
+    if (size < 138 || memcmp(b, "SDBK", 4) || !ARG(5)) { x2_log("xact: fail %s line %d", "XACTENGINE_E_INVALIDARG", __LINE__); RET(XACTENGINE_E_INVALIDARG); return; }
     SoundBank *sb = calloc(1, sizeof *sb);
     sb->base = buf;
     sb->size = size;
@@ -834,13 +894,13 @@ static void E_CreateSoundBank(X2Cpu *c) {
 /* (buffer, size, flags, alloc attributes, &bank) */
 /* a wave bank's header and entries at b (guest address buf, or 0 for a host mapping) */
 static void wavebank_parse(X2Cpu *c, const u8 *b, u32 buf, u32 size, u32 out) {
-    if (size < 52 || memcmp(b, "WBND", 4) || !out) { RET(XACTENGINE_E_INVALIDARG); return; }
+    if (size < 52 || memcmp(b, "WBND", 4) || !out) { x2_log("xact: fail %s line %d", "XACTENGINE_E_INVALIDARG", __LINE__); RET(XACTENGINE_E_INVALIDARG); return; }
     u32 info = rd32(b + 12), data = rd32(b + 44);
     const u8 *d = b + info;
     u32 flags = rd32(d), n = rd32(d + 4), elem = rd32(d + 72), meta = rd32(b + 20);
     if (flags & 0x00020000u) { /* compact entries */
         x2_log("xact: compact wave bank %.64s not supported", (const char *)d + 8);
-        RET(E_NOTIMPL);
+        x2_log("xact: E_NOTIMPL line %d", __LINE__); RET(E_NOTIMPL);
         return;
     }
     WaveBank *wb = calloc(1, sizeof *wb);
@@ -884,24 +944,51 @@ static void E_CreateStreamingWaveBank(X2Cpu *c) {
     u32 prm = ARG(1);
     int fd = x2_handle_fd(RD32(prm));
     struct stat st;
-    if (fd < 0 || fstat(fd, &st) || st.st_size <= (off_t)RD32(prm + 4)) { RET(XACTENGINE_E_INVALIDARG); return; }
+    if (fd < 0 || fstat(fd, &st) || st.st_size <= (off_t)RD32(prm + 4)) { x2_log("xact: fail %s line %d", "XACTENGINE_E_INVALIDARG", __LINE__); RET(XACTENGINE_E_INVALIDARG); return; }
 #ifdef _WIN32
     void *fm = CreateFileMappingW((void *)_get_osfhandle(fd), NULL, PAGE_READONLY, 0, 0, NULL);
     u8 *map = fm ? MapViewOfFile(fm, FILE_MAP_READ, 0, 0, 0) : NULL;
     if (fm) CloseHandle(fm); /* the view keeps the mapping */
-    if (!map) { RET(E_OUTOFMEMORY); return; }
+    if (!map) { x2_log("xact: fail %s line %d", "E_OUTOFMEMORY", __LINE__); RET(E_OUTOFMEMORY); return; }
 #else
     u8 *map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-    if (map == MAP_FAILED) { RET(E_OUTOFMEMORY); return; }
+    if (map == MAP_FAILED) { x2_log("xact: fail %s line %d", "E_OUTOFMEMORY", __LINE__); RET(E_OUTOFMEMORY); return; }
 #endif
     u32 off = RD32(prm + 4);
     wavebank_parse(c, map + off, 0, (u32)(st.st_size - off), ARG(2));
     x2_log("xact: streaming wave bank (%lld bytes) mapped: played from memory", (long long)st.st_size);
 }
 static void E_RegisterNotification(X2Cpu *c) {
-    static bool once;
-    if (!once && ARG(1)) x2_log("xact: notification type %u requested (not delivered)", RD8(ARG(1)));
-    once = true;
+    u32 d = ARG(1);
+    if (!d) { RET(XACTENGINE_E_INVALIDARG); return; }
+    NotifyReg r = {RD8(d), RD8(d + 1), RD32(d + 2), RD32(d + 10), RD32(d + 22), RD16(d + 18)};
+    if (getenv("X2_XACTLOG")) x2_log("xact: RegisterNotification type %u flags %x sb %08x cue %08x index %04x ctx %08x", r.type, r.flags, r.sb, r.cue, r.cue_index, r.ctx);
+    if (r.type != NOTIFY_CUESTOP) {
+        static bool once;
+        if (!once) x2_log("xact: notification type %u requested (not delivered)", r.type);
+        once = true;
+        RET(S_OK);
+        return;
+    }
+    pthread_mutex_lock(&xa_lock);
+    if (nregs < 256) regs[nregs++] = r;
+    for (Cue *cue = cues; cue; cue = cue->next) /* an already stopped cue still notifies */
+        if (reg_matches(&r, cue)) cue->stop_sent = false;
+    pthread_mutex_unlock(&xa_lock);
+    RET(S_OK);
+}
+static void E_UnRegisterNotification(X2Cpu *c) {
+    u32 d = ARG(1);
+    if (d) {
+        u8 type = RD8(d);
+        u32 cue = RD32(d + 10), sb = RD32(d + 2);
+        u16 idx = RD16(d + 18);
+        pthread_mutex_lock(&xa_lock);
+        for (u32 i = 0; i < nregs;)
+            if (regs[i].type == type && regs[i].cue == cue && regs[i].sb == sb && regs[i].cue_index == idx) regs[i] = regs[--nregs];
+            else i++;
+        pthread_mutex_unlock(&xa_lock);
+    }
     RET(S_OK);
 }
 static void E_GetCategory(X2Cpu *c) {
@@ -973,7 +1060,7 @@ u32 x2_xact_create(void) {
             M(CreateSoundBank, E_CreateSoundBank, 6), M(CreateInMemoryWaveBank, E_CreateInMemoryWaveBank, 6),
             M(CreateStreamingWaveBank, E_CreateStreamingWaveBank, 3), U(PrepareWave, 7), U(PrepareInMemoryWave, 8),
             U(PrepareStreamingWave, 7), M(RegisterNotification, E_RegisterNotification, 2),
-            M(UnRegisterNotification, E_RegisterNotification, 2), M(GetCategory, E_GetCategory, 2),
+            M(UnRegisterNotification, E_UnRegisterNotification, 2), M(GetCategory, E_GetCategory, 2),
             M(Stop, E_Stop, 3), M(SetVolume, E_SetVolume, 3), M(Pause, E_Pause, 3),
             M(GetGlobalVariableIndex, E_GetGlobalVariableIndex, 2), M(SetGlobalVariable, E_SetGlobalVariable, 3),
             M(GetGlobalVariable, E_GetGlobalVariable, 3),

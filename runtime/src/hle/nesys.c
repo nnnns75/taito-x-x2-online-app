@@ -113,7 +113,7 @@ static const struct {
    in the replies, a card state to answer */
 static bool nesys_late(void) {
     const char *id = x2_game && x2_game->id ? x2_game->id : "";
-    return !strcmp(id, "p4u") || !strcmp(id, "hsf2") || !strcmp(id, "vsav") || !strcmp(id, "sfiii3") || !strcmp(id, "sfz3") || !strcmp(id, "ikaruga") || getenv("X2_NESYS_HSF2");
+    return !strcmp(id, "p4u") || !strcmp(id, "hsf2") || !strcmp(id, "vsav") || !strcmp(id, "sfiii3") || !strcmp(id, "sfz3") || !strcmp(id, "ikaruga") || !strcmp(id, "yatagarasu") || getenv("X2_NESYS_HSF2");
 }
 /* The order of the real client (and of OpenParrot's emulator): CLIENT_START (1) -> CLIENT_START_REPLY
    (0x10d); CONNECT (2) -> CONNECT_REPLY (0x10e), then CERT_INIT_NOTICE (0x107): the shop table
@@ -125,7 +125,8 @@ static bool hsf2_command(Nesys *p, u32 cmd, bool first) {
     /* Aquapazza (old protocol otherwise) waits on "PLEASE WAIT" for the game start reply */
     if (!strcmp(id, "aquapazza")) return cycle_command(p, cmd, first);
     /* Ikaruga (2013) speaks the same protocol, and stays on "Now Loading" without the connection */
-    if (strcmp(id, "hsf2") && strcmp(id, "vsav") && strcmp(id, "sfiii3") && strcmp(id, "sfz3") && strcmp(id, "ikaruga") && !getenv("X2_NESYS_HSF2")) return false;
+    /* Yatagarasu's loading scene waits for the network state (0x101) before its attract */
+    if (strcmp(id, "hsf2") && strcmp(id, "vsav") && strcmp(id, "sfiii3") && strcmp(id, "sfz3") && strcmp(id, "ikaruga") && strcmp(id, "yatagarasu") && !getenv("X2_NESYS_HSF2")) return false;
     if (cmd == 1) {
         if (first) x2_log("nesys: request 0x1: client start (reply 0x10d)");
         reply(p, 0x10d, NULL, 0);

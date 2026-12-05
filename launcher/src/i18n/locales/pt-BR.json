@@ -26,7 +26,12 @@
     "finished": "{{job}} concluído",
     "failed": "{{job}} falhou",
     "gameStopped": "O jogo parou (código de saída {{code}}). Veja o Log.",
-    "bytesOf": "{{done}} de {{total}}"
+    "bytesOf": "{{done}} de {{total}}",
+    "refresh": "Verificando os jogos após a atualização",
+    "files": "{{done}} / {{total}} arquivos",
+    "stepOf": "etapa {{n}}/{{total}}",
+    "elapsed": "decorrido {{time}}",
+    "left": "faltam ~{{time}}"
   },
   "steps": {
     "hash": "Verificando o executável do jogo",
@@ -36,7 +41,8 @@
     "configure": "Configurando a compilação",
     "build": "Compilando",
     "download": "Baixando {{tool}}",
-    "unpack": "Extraindo {{tool}}"
+    "unpack": "Extraindo {{tool}}",
+    "reuse": "Mesmo código: jogo mantido sem recompilar"
   },
   "library": {
     "kicker": "Biblioteca",
@@ -61,7 +67,18 @@
       "allowText": "Este app lê seus jogos da pasta ROMs e salva as configurações ao lado deles, o que exige \"Acesso a todos os arquivos\".",
       "allow": "Permitir acesso",
       "emptyText": "Coloque cada jogo em uma pasta própria chamada <code>Nome do jogo.x2</code> em {{path}} (a pasta ROMs do ES-DE) e atualize."
-    }
+    },
+    "sections": {
+      "fighting": "Versus fighting",
+      "shmup": "Shmup",
+      "other": "Outros",
+      "favorites": "Favoritos",
+      "popular": "Populares online"
+    },
+    "favorite": "Adicionar aos favoritos",
+    "unfavorite": "Remover dos favoritos",
+    "playersOnline": "{{count}} jogador(es) online com este jogo",
+    "inMatch": "{{count}} em partida"
   },
   "game": {
     "play": "Jogar",
@@ -135,7 +152,9 @@
     },
     "pack": "Pacote do jogo",
     "packText": "{{size}} · instalado {{when}}",
-    "hereDevice": "Este dispositivo"
+    "hereDevice": "Este dispositivo",
+    "developer": "Desenvolvedor: {{name}}",
+    "released": "Lançamento: {{date}}"
   },
   "controls": {
     "title": "Controles",
@@ -292,7 +311,10 @@
     "kitBundled": "Incluído no app",
     "kitCheckout": "Checkout do repositório",
     "kitMissing": "Ausente",
-    "data": "Pasta de dados"
+    "data": "Pasta de dados",
+    "skin": "Aparência",
+    "skinTaito": "Taito Station",
+    "skinNight": "Fliperama à noite"
   },
   "updates": {
     "title": "Atualizações",
@@ -377,6 +399,47 @@
     "secondsLeft_one": "{{count}} second left",
     "secondsLeft_other": "{{count}} seconds left",
     "decline": "Decline",
-    "accept": "Accept"
+    "accept": "Accept",
+    "myPing": "Seu ping até o lobby:",
+    "rankOn": "{{rank}} · {{game}}",
+    "ping": "Ping:"
+  },
+  "direct": {
+    "title": "Direct IP match (experimental)",
+    "description": "Without the lobby server: when it is down, or to play among friends. No rank is counted.",
+    "noGame": "No game ready: build a game in the Library first.",
+    "game": "Game",
+    "side": "Role",
+    "host": "Host (player 1)",
+    "join": "Join (player 2)",
+    "hostHint": "Give your public IP address to the other player (button below). UDP port {{port}} is opened on your router automatically if the option is on; otherwise forward it by hand.",
+    "joinHint": "The host's IP address (local network, Internet or Tailscale).",
+    "address": "Host address",
+    "port": "UDP port and delay",
+    "delay": "Delay (frames)",
+    "delayHint": "Same port on both sides. The delay is your own (0 to 15 frames, each player sets theirs): 1 to 2 on a local network, 3 to 5 over the Internet.",
+    "start": "Start the match",
+    "hostButton": "Host",
+    "joinButton": "Join",
+    "friend": "Friend",
+    "friendHint": "Keep the friends you play with, and their IP. Add them here or from the lobby's player list.",
+    "friendIp": "Their IP: {{ip}}",
+    "friendNoIp": "Their IP isn't known yet: enter it in Host address (Join), it will be kept.",
+    "noFriend": "None",
+    "addFriend": "Add a friend",
+    "isFriend": "In your friends (direct IP match)",
+    "removeFriend": "Remove this friend",
+    "newFriend": "New friend",
+    "friendName": "Name",
+    "save": "Save",
+    "upnp": "Open the port automatically (UPnP / NAT-PMP)",
+    "upnpHint": "The launcher asks your router to open the UDP port for the match, then closes it. Does not work behind a shared IP (CGNAT, 4G/5G).",
+    "publicIp": "My public IP",
+    "publicIpAsk": "Ask your router for it, to give to the other player.",
+    "publicIpHint": "Give it to the other player.",
+    "publicIpShared": "Shared address (CGNAT): the other player cannot join you directly; use the lobby (Tailscale) instead, or let them host.",
+    "publicIpNone": "Your router did not answer (UPnP off?). Search \"what is my ip\" on the web, or use the lobby.",
+    "findIp": "Find",
+    "copy": "Copy"
   }
 }

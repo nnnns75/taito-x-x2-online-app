@@ -582,7 +582,10 @@ static void D_GetCreationParameters(X2Cpu *c) {
 static void D_ShowCursor(X2Cpu *c) { RET(0); }
 static void D_Reset(X2Cpu *c) { RET(D3D_OK); }
 static GfxId surface_tex(u32 g);
+static u32 apilog_n;
+static bool apilog(void) { static long lo = -1; if (lo < 0) lo = getenv("X2_APILOG") ? atol(getenv("X2_APILOG")) : 0x7fffffff; apilog_n++; return apilog_n >= (u32)lo && apilog_n < (u32)lo + 400; }
 static void D_Present(X2Cpu *c) {
+    if (apilog()) x2_log("API Present");
     DEV;
     extern void x2_ddraw_compose(GfxId backbuffer);
     x2_ddraw_compose(surface_tex(d->backbuffer)); /* a DirectDraw overlay shown over the window */
@@ -638,6 +641,7 @@ static void D_CreateOffscreenPlainSurface(X2Cpu *c) {
 /* StretchRect(this, src, srcRect, dst, dstRect, filter): a GPU blit between
  * render targets (the backbuffer included) */
 static void D_StretchRect(X2Cpu *c) {
+    if (apilog()) x2_log("API StretchRect %08x -> %08x", ARG(1), ARG(3));
     Surface *s = (Surface *)x2_com_get(ARG(1)), *d = (Surface *)x2_com_get(ARG(3));
     if (!s || !d) {
         RET(D3DERR_INVALIDCALL);
@@ -705,6 +709,21 @@ static void D_ColorFill(X2Cpu *c) {
     if (!s) { RET(D3DERR_INVALIDCALL); return; }
     u32 x0 = 0, y0 = 0, x1 = s->w, y1 = s->h;
     if (ARG(2)) { x0 = RD32(ARG(2)); y0 = RD32(ARG(2) + 4); x1 = RD32(ARG(2) + 8); y1 = RD32(ARG(2) + 12); }
+    if (getenv("X2_CFLOG")) x2_log("ColorFill tex %u usage %x %ux%u rect %u,%u-%u,%u color %08x", s->tex, s->usage, s->w, s->h, x0, y0, x1, y1, ARG(3));
+    if (s->tex && (s->usage & 1 /* D3DUSAGE_RENDERTARGET */)) {
+        /* render target: its texels live on the GPU, the guest copy is stale -> GPU clear */
+        GfxState st;
+        memset(&st, 0, sizeof st);
+        st.rt[0] = s->tex;
+        if (x1 > s->w) x1 = s->w;
+        if (y1 > s->h) y1 = s->h;
+        if (x1 <= x0 || y1 <= y0) { RET(D3D_OK); return; }
+        st.vp = (GfxViewport){(float)x0, (float)y0, (float)(x1 - x0), (float)(y1 - y0), 0, 1};
+        st.scissor[0] = (s32)x0; st.scissor[1] = (s32)y0; st.scissor[2] = (s32)x1; st.scissor[3] = (s32)y1;
+        gfx_clear(1 /* D3DCLEAR_TARGET */, ARG(3), 1.0f, 0, &st);
+        RET(D3D_OK);
+        return;
+    }
     if (bpp(s->fmt) == 4 && !is_block(s->fmt)) {
         for (u32 y = y0; y < y1 && y < s->h; y++)
             for (u32 x = x0; x < x1 && x < s->w; x++) WR32(s->mem + y * s->pitch + x * 4, ARG(3));
@@ -721,6 +740,12 @@ static GfxId surface_tex(u32 g) {
 }
 static void D_SetRenderTarget(X2Cpu *c) {
     DEV;
+    if (apilog()) x2_log("API SetRenderTarget %u obj %08x tex %u", ARG(1), ARG(2), surface_tex(ARG(2)));
+    if (getenv("X2_RTCLEAR") && surface_tex(ARG(2)) == (u32)atoi(getenv("X2_RTCLEAR"))) {
+        GfxState st; memset(&st, 0, sizeof st); Surface *q = (Surface *)x2_com_get(ARG(2));
+        st.rt[0] = q->tex; st.vp = (GfxViewport){0, 0, (float)q->w, (float)q->h, 0, 1};
+        gfx_clear(1, 0xffff00ff, 1.0f, 0, &st);
+    }
     u32 i = ARG(1);
     if (i >= 4) { RET(D3DERR_INVALIDCALL); return; }
     d->rt_obj[i] = ARG(2);
@@ -742,6 +767,7 @@ static void D_GetRenderTarget(X2Cpu *c) {
 }
 static void D_SetDepthStencilSurface(X2Cpu *c) {
     DEV;
+    if (apilog()) x2_log("API SetDepthStencil %08x tex %u", ARG(1), surface_tex(ARG(1)));
     d->ds_obj = ARG(1);
     d->st.ds = surface_tex(ARG(1));
     RET(D3D_OK);
@@ -753,10 +779,11 @@ static void D_GetDepthStencilSurface(X2Cpu *c) {
     WR32(ARG(1), d->ds_obj);
     RET(D3D_OK);
 }
-static void D_BeginScene(X2Cpu *c) { DEV; d->in_scene = true; RET(D3D_OK); }
+static void D_BeginScene(X2Cpu *c) { DEV; if (apilog()) x2_log("API BeginScene"); d->in_scene = true; RET(D3D_OK); }
 static void D_EndScene(X2Cpu *c) { DEV; d->in_scene = false; RET(D3D_OK); }
 static void D_Clear(X2Cpu *c) {
     DEV;
+    if (apilog()) x2_log("API Clear n %u rects %08x flags %x color %08x z %.3f rt %u", ARG(1), ARG(2), ARG(3), ARG(4), ARGF(5), d->st.rt[0]);
     gfx_clear(ARG(3), ARG(4), ARGF(5), ARG(6), &d->st);
     RET(D3D_OK);
 }
@@ -922,7 +949,10 @@ static GfxId ffp_vs(Device *d) {
     return id;
 }
 static GfxId ffp_ps(Device *d) {
-    u64 key = ffp_pixel_key((const uint32_t (*)[33])d->tss);
+    u32 tss[8][33];
+    memcpy(tss, d->tss, sizeof tss);
+    for (int s = 0; s < 8; s++) tss[s][FFP_TSS_UNBOUND] = d->st.tex[s] == 0;
+    u64 key = ffp_pixel_key((const uint32_t (*)[33])tss);
     GfxId id = ffp_find(ffp_pss, ffp_npss, key);
     if (id) return id;
     if (ffp_npss >= 512) {
@@ -932,7 +962,7 @@ static GfxId ffp_ps(Device *d) {
         return 0;
     }
     u32 tok[2048];
-    int n = ffp_pixel_shader((const uint32_t (*)[33])d->tss, tok, 2048);
+    int n = ffp_pixel_shader((const uint32_t (*)[33])tss, tok, 2048);
     if (n <= 0 || n > 2048) return 0;
     id = new_id();
     gfx_shader_create(id, true, tok, (u32)n);
@@ -1100,6 +1130,8 @@ static void D_CreateVertexDeclaration(X2Cpu *c) {
     n++;
     u32 obj = make_simple(d, vt_decl, "IDirect3DVertexDeclaration9", e, n * 8, 0);
     Simple *s = (Simple *)x2_com_get(obj);
+    if (getenv("X2_DECLLOG"))
+        for (u32 k = 0; k < n; k++) x2_log("decl %u: stream %u off %u type %u method %u usage %u idx %u", s->id, RD16(e + 8 * k), RD16(e + 8 * k + 2), X2P(e)[8 * k + 4], X2P(e)[8 * k + 5], X2P(e)[8 * k + 6], X2P(e)[8 * k + 7]);
     gfx_decl_create(s->id, X2P(e), n);
     WR32(ARG(2), obj);
     RET(D3D_OK);
@@ -1237,7 +1269,10 @@ static void D_GetStreamSource(X2Cpu *c) {
     RET(D3D_OK);
 }
 static void D_SetStreamSourceFreq(X2Cpu *c) {
-    if (ARG(2) != 1) x2_log("d3d9: SetStreamSourceFreq(%u, %08x) - instancing not supported", ARG(1), ARG(2));
+    DEV;
+    u32 s = ARG(1), v = ARG(2);
+    if (s >= GFX_MAX_STREAMS) { RET(D3DERR_INVALIDCALL); return; }
+    d->st.vb_freq[s] = v == 1 ? 0 : v; /* hardware instancing, drawn by the backends */
     RET(D3D_OK);
 }
 static void D_SetIndices(X2Cpu *c) {
@@ -2234,9 +2269,21 @@ static u32 block8_new(void) {
             blocks8[i] = calloc(1, sizeof(Block8));
             return i + 1;
         }
+    static bool warned;
+    if (!warned) { warned = true; x2_log("d3d9: no state block slot left (%d in use)", MAX_BLOCKS8); }
     return 0;
 }
 static Block8 *block8_get(u32 token) { return token && token <= MAX_BLOCKS8 ? blocks8[token - 1] : NULL; }
+/* an IDirect3DStateBlock9's last Release frees its block (Yatagarasu's D3DX sprite records new
+   ones at each device reset and draw setup: 256 slots ran out) */
+static void sb9_destroy(X2ComObj *o) {
+    Simple *s = (Simple *)o;
+    if (s->sb && s->sb <= MAX_BLOCKS8) {
+        free(blocks8[s->sb - 1]);
+        blocks8[s->sb - 1] = NULL;
+    }
+    free(s);
+}
 static u32 sb9_create(Device *d, bool all) {
     u32 tok = block8_new();
     Block8 *b = block8_get(tok);
@@ -2245,6 +2292,7 @@ static u32 sb9_create(Device *d, bool all) {
     memset(b->mask, all, sizeof b->mask);
     u32 o = make_simple(d, vt_sb, "IDirect3DStateBlock9", 0, 0, 0);
     ((Simple *)x2_com_get(o))->sb = tok;
+    x2_com_get(o)->destroy = sb9_destroy;
     return o;
 }
 static void SB_Capture(X2Cpu *c) {

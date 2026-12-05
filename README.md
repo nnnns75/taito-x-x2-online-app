@@ -1,18 +1,94 @@
 <p align="center">
-  <img src="launcher/icon/app-1024.png" width="160" alt="typex2-recomp: a CRT showing a triangle emblem, with an arcade stick">
+  <img src="launcher/icon/app-1024.png" width="160" alt="Taito Type X / X2 Online">
 </p>
 
-<h1 align="center">typex2-recomp</h1>
-
-<p align="center">
-  Taito Type X and Type X2 arcade games, recompiled to run natively on Android and macOS.
-</p>
+<h1 align="center">Taito Type X / X2 Online</h1>
 
 <p align="center">
-  <a href="https://github.com/PabloVSouza/typex2-recomp/releases"><img src="https://img.shields.io/github/v/release/PabloVSouza/typex2-recomp?include_prereleases&label=release" alt="Latest release"></a>
-  <a href="https://github.com/PabloVSouza/typex2-recomp/actions/workflows/ci.yml"><img src="https://github.com/PabloVSouza/typex2-recomp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://discord.gg/bEQYMsEe9A"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+  Les jeux d'arcade Taito Type X, Type X2 et NESiCAxLive, recompilés pour tourner nativement<br>
+  sur Linux / SteamOS (Steam Deck) et Windows, <b>avec un lobby et le jeu en ligne</b>.
 </p>
+
+<p align="center">
+  <a href="https://github.com/nnnns75/taito-x-x2-online-app/releases"><img src="https://img.shields.io/github/v/release/nnnns75/taito-x-x2-online-app?label=version" alt="Dernière version"></a>
+</p>
+
+Version développée par **[nnnns75](https://github.com/nnnns75)** à partir de
+[typex2-recomp](https://github.com/PabloVSouza/typex2-recomp) de PabloVSouza (GPL v3), le
+recompilateur qui transforme le code de chaque jeu en code natif. Ce dépôt y ajoute tout le
+jeu en ligne, la version Steam Deck / Windows et de nouveaux jeux.
+
+## Ce qu'apporte cette version (nnnns75)
+
+**Serveur et jeu en ligne**
+- **Serveur de lobby** (`lobby/server/`, Node.js + WebSocket + SQLite, hébergé sur un NAS) :
+  comptes (pseudo, mot de passe, avatar), joueurs connectés, défis entre joueurs (les deux jeux
+  se lancent et se connectent seuls), nombre de joueurs par jeu façon Fightcade.
+- **Réseau privé intégré** (`lobby/tailnet/`, Tailscale embarqué, chiffré) : rien à installer ni
+  à ouvrir sur la box pour jouer par le lobby.
+- **Netcode** (`netplay/`) pour Linux et Windows, compatibles entre eux : les deux machines font
+  tourner le jeu et n'échangent que les boutons (lockstep à délai), hasard du jeu synchronisé,
+  horloge déterministe, détection de désynchronisation.
+- **Classement en ligne** par jeu (rangs kyu / dan avec emblèmes, victoires / défaites), rang
+  affiché dans la liste des joueurs, ping, bandeau des joueurs pendant le match.
+- **Partie directe IP à IP** (sans serveur) avec liste d'amis, ouverture automatique du port sur
+  la box (UPnP / NAT-PMP), IP publique affichée et délai réglé par chaque joueur.
+
+**Application**
+- Version **Linux / SteamOS** (Steam Deck) et version **Windows** portable (compilée depuis Linux).
+- Bibliothèque : favoris, jeux populaires, logos et informations (date de sortie, éditeur)
+  récupérés automatiquement, apparences Taito Station / Nuit.
+- Manettes : stick arcade ou manette branché = joueur 1, réglages des boutons par jeu, schémas de
+  panneaux (Vewlix, Astro City, Egret…), filtre scanlines.
+- Mises à jour proposées par l'application à chaque nouvelle version de ce dépôt.
+
+## Jeux ajoutés par cette version
+
+| Jeu | Support | Année | État |
+|---|---|---|---|
+| Hyper Street Fighter II: The Anniversary Edition | NESiCAxLive | 2014 | jouable, fin de combat lue pour le classement |
+| Street Fighter III 3rd Strike: Fight for the Future | NESiCAxLive | 2014 | jouable, son corrigé |
+| Vampire Savior: The Lord of Vampire | NESiCAxLive | 2014 | jouable |
+| Street Fighter Zero 3 | NESiCAxLive | 2014 | jouable |
+| Aquapazza: Aquaplus Dream Match | NESiCAxLive | 2011 | jouable |
+| Chaos Code | NESiCAxLive | 2011 | jouable |
+| Yatagarasu | NESiCAxLive | 2013 | jouable |
+| En-Eins Perfektewelt | NESiCAxLive | 2012 | jouable |
+| Chaos Breaker (version 2011) | NESiCAxLive | 2011 | jouable, sans la musique MIDI |
+| Ikaruga | NESiCAxLive | 2013 | jouable |
+| Raiden III | NESiCAxLive | 2011 | jouable |
+| Raiden IV | NESiCAxLive | 2011 | jouable |
+| Akai Katana Shin | NESiCAxLive | 2012 | jouable |
+| Senjin Aleste | ALL.Net P-ras Multi | 2019 | portage natif (Linux) lancé depuis l'application |
+
+Plus tous les jeux du projet d'origine (KOF XII, XIII, XIII Climax, '98 UM, '98 UM FE, 2002 UM,
+Maximum Impact Regulation A, SSF4 AE, BlazBlue CT / CS, Samurai Shodown EoD, Gouketsuji).
+
+## Installer
+
+Dans **[Releases](https://github.com/nnnns75/taito-x-x2-online-app/releases)** :
+
+- `TypeX-Recomp-0.9-Linux-SteamOS.zip` : extraire, lancer `installer-raccourci.sh` une fois (ou
+  directement `TypeX-Recomp.AppImage`).
+- `TypeX-Recomp-0.9-Windows.zip` : extraire (garder le dossier entier), lancer `Type X Recomp.exe`.
+
+Aucun jeu n'est fourni : chacun utilise ses propres copies (format TeknoParrot accepté). Le code
+généré à partir des jeux n'est jamais publié ici. Détails en français : [LISEZMOI.md](LISEZMOI.md) ;
+nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md).
+
+## Crédits
+
+- **nnnns75** : cette version (lobby, serveur, jeu en ligne, classement, version Steam Deck et
+  Windows, nouveaux jeux, application).
+- **PabloVSouza** et les contributeurs de [typex2-recomp](https://github.com/PabloVSouza/typex2-recomp) :
+  le recompilateur, le lecteur et le launcher d'origine.
+
+---
+
+# Projet d'origine : typex2-recomp
+
+*Le texte ci-dessous est celui du projet d'origine (en anglais) ; ses liens de téléchargement,
+Discord et tickets concernent le projet d'origine.*
 
 Taito's Type X boards are Windows PCs inside arcade cabinets, so their games
 are Windows programs. typex2-recomp is **not an emulator**: it translates each

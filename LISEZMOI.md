@@ -1,11 +1,15 @@
 # Taito Type X / X2 Online
 
-Version personnelle de [Type X Recomp](https://github.com/PabloVSouza/typex2-recomp) (GPL v3), avec :
+Version de [nnnns75](https://github.com/nnnns75), basée sur [Type X Recomp](https://github.com/PabloVSouza/typex2-recomp) (GPL v3), avec :
 
 - **Jeu en ligne** entre amis : un lobby (comptes, avatars, rangs, défis) hébergé sur un NAS, relié par
   Tailscale intégré à l'application (`lobby/`), et un module réseau pour Linux (`netplay/linux/`) et
   Windows (`netplay/windows/`, chargé comme `libz-1.dll`).
 - **Version Windows** compilée depuis Linux (llvm-mingw), en plus de Linux / SteamOS.
+- **0.9** : Raiden III / IV, Yatagarasu, Ikaruga, Akai Katana Shin, En-Eins, Chaos Breaker 2011 jouables ;
+  Senjin Aleste (portage natif) ; partie directe IP à IP avec amis et ouverture automatique du port
+  (UPnP / NAT-PMP) ; favoris, joueurs par jeu, rangs dans la liste, logos et infos automatiques ;
+  apparences Taito / Nuit aussi sous Windows.
 - Correctifs de la version 0.8 : son de 3rd Strike, polices et plantages sous Windows, mémoire du jeu
   engagée à la demande sous Windows, etc. (voir les LISEZMOI des paquets).
 
@@ -15,8 +19,8 @@ Les mises à jour de l'application ne viennent que de ce dépôt (onglet Release
 
 Télécharger le paquet de son système dans **Releases** :
 
-- `TypeX-Recomp-0.8-Linux-SteamOS.zip` : extraire, lancer `TypeX-Recomp.AppImage`.
-- `TypeX-Recomp-0.8-Windows.zip` : extraire où l'on veut (garder le dossier entier), lancer
+- `TypeX-Recomp-0.9-Linux-SteamOS.zip` : extraire, lancer `TypeX-Recomp.AppImage`.
+- `TypeX-Recomp-0.9-Windows.zip` : extraire où l'on veut (garder le dossier entier), lancer
   `Type X Recomp.exe`.
 
 Aucun jeu n'est fourni : chacun utilise ses propres jeux. Le code généré à partir des jeux n'est jamais

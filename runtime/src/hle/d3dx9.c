@@ -149,6 +149,20 @@ static void D3DXMatrixTranslation(X2Cpu *c) {
     memcpy(X2P(ARG(0)), m, 64);
     RET(ARG(0));
 }
+/* (out, light D3DXVECTOR4, plane D3DXPLANE): flattens geometry onto the plane from the light, as
+   d3dx9 does (the plane normalized; Raiden IV's ship shadows) */
+static void D3DXMatrixShadow(X2Cpu *c) {
+    float l[4], p[4], m[16];
+    memcpy(l, X2P(ARG(1)), 16);
+    memcpy(p, X2P(ARG(2)), 16);
+    float n = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    for (int i = 0; i < 4; i++) p[i] = n > 0 ? p[i] / n : 0;
+    float dot = p[0] * l[0] + p[1] * l[1] + p[2] * l[2] + p[3] * l[3];
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++) m[r * 4 + k] = (r == k ? dot : 0) - p[r] * l[k];
+    memcpy(X2P(ARG(0)), m, 64);
+    RET(ARG(0));
+}
 static void D3DXMatrixOrthoOffCenterRH(X2Cpu *c) {
     float l = ARGF(1), r = ARGF(2), b = ARGF(3), t = ARGF(4), zn = ARGF(5), zf = ARGF(6);
     float m[16];
@@ -1213,6 +1227,7 @@ const X2Hle x2_hle_d3dx9[] = {
     {"D3DXVec4Transform", D3DXVec4Transform, 3},
     {"D3DXMatrixScaling", D3DXMatrixScaling, 4},
     {"D3DXMatrixTranslation", D3DXMatrixTranslation, 4},
+    {"D3DXMatrixShadow", D3DXMatrixShadow, 3},
     {"D3DXMatrixOrthoOffCenterLH", D3DXMatrixOrthoOffCenterLH, 7},
     {"D3DXMatrixOrthoOffCenterRH", D3DXMatrixOrthoOffCenterRH, 7},
     {"D3DXMatrixRotationZ", D3DXMatrixRotationZ, 2},

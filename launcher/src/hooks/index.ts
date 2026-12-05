@@ -12,3 +12,5 @@ export * from "@/hooks/useRelease";
 export * from "@/hooks/useReport";
 export * from "@/hooks/useScanFolder";
 export * from "@/hooks/useLobbyConnection";
+export * from "@/hooks/usePlayerCounts";
+export * from "@/hooks/useGameMeta";

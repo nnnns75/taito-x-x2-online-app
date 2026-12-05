@@ -4,6 +4,10 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource/chakra-petch/500.css";
 @import "@fontsource/chakra-petch/700.css";
+@import "@fontsource/silkscreen/latin-700.css";
+@import "@fontsource/silkscreen/latin-ext-700.css";
+@import "@fontsource/dotgothic16/latin-400.css";
+@import "@fontsource/dotgothic16/latin-ext-400.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -38,11 +42,55 @@
   --sidebar-accent-foreground: #ebe8f5;
   --sidebar-border: rgb(255 255 255 / 0.06);
   --sidebar-ring: #3ee6ff;
+  --amber: #ffb347;
+  --cyan: #3ee6ff;
+  --pink: #ff4f7b;
+  --lime: #8cf57a;
+  --display: "Chakra Petch";
+}
+
+/* Skin "Taito Station" (data-skin="taito" on <html>, chosen in About): the arcade chain's look —
+   white floor, Taito red, a mosaic of red triangles at the top, the invader on a red banner, pixel
+   lettering for titles. The coloured tokens (amber, cyan…) take reds so the pages need no change. */
+:root[data-skin="taito"] {
+  --radius: 0.4rem;
+  --background: #ffffff;
+  --foreground: #1c1c1c;
+  --card: #ffffff;
+  --card-foreground: #1c1c1c;
+  --popover: #ffffff;
+  --popover-foreground: #1c1c1c;
+  --primary: #e60012;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f3f3;
+  --secondary-foreground: #1c1c1c;
+  --muted: #f3f3f3;
+  --muted-foreground: #6e6e6e;
+  --accent: #fde8ea;
+  --accent-foreground: #1c1c1c;
+  --destructive: #c4000f;
+  --border: rgb(0 0 0 / 0.1);
+  --input: rgb(0 0 0 / 0.16);
+  --ring: #e60012;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1c1c1c;
+  --sidebar-primary: #e60012;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #fde8ea;
+  --sidebar-accent-foreground: #b3000e;
+  --sidebar-border: rgb(230 0 18 / 0.25);
+  --sidebar-ring: #e60012;
+  --amber: #e60012;
+  --cyan: #e60012;
+  --pink: #c4000f;
+  --lime: #17a34a;
+  --display: "DotGothic16";
+  color-scheme: light;
 }
 
 @theme inline {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Chakra Petch", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--display), ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-display);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -70,10 +118,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --color-amber: #ffb347;
-  --color-cyan: #3ee6ff;
-  --color-pink: #ff4f7b;
-  --color-lime: #8cf57a;
+  --color-amber: var(--amber);
+  --color-cyan: var(--cyan);
+  --color-pink: var(--pink);
+  --color-lime: var(--lime);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -168,4 +216,78 @@
 [data-pad] [data-brandbar] :focus {
   color: var(--foreground);
   background-color: rgb(255 255 255 / 0.08);
+}
+
+/* ---- skin Taito Station: what the tokens alone don't give ---- */
+/* the page's backdrop: the triangle mosaic instead of the grid */
+[data-skin="taito"] .arcade-grid {
+  background-image: url("@/assets/taito-triangles.svg");
+  background-size: 1600px 300px;
+  background-repeat: repeat-x;
+  background-position: top center;
+  opacity: 0.55;
+  mask-image: linear-gradient(to bottom, black 40%, transparent 300px);
+}
+[data-skin="taito"] .taito-hide {
+  display: none;
+}
+/* panels: white with a light shadow instead of translucent ink */
+[data-skin="taito"] .surface {
+  background-color: rgb(255 255 255 / 0.92);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.06);
+}
+/* a game card keeps its art (dark): a red frame on hover / focus, like the cabinet pictograms */
+[data-skin="taito"] [data-card] {
+  box-shadow: 0 0 0 1.5px rgb(230 0 18 / 0.35), 0 4px 14px rgb(0 0 0 / 0.12);
+}
+[data-skin="taito"] [data-card]:hover,
+[data-skin="taito"] [data-card]:focus {
+  box-shadow: 0 0 0 2.5px #e60012, 0 8px 24px rgb(230 0 18 / 0.25);
+}
+/* menu icons in red outlined squares, as the pictograms under the banner */
+[data-skin="taito"] aside nav button > svg:first-child {
+  box-sizing: content-box;
+  padding: 3px;
+  border: 1.5px solid #e60012;
+  border-radius: 5px;
+  color: #e60012;
+}
+[data-skin="taito"] aside nav button[aria-current="page"] > svg:first-child {
+  background-color: #e60012;
+  color: #ffffff;
+}
+[data-skin="taito"] aside {
+  border-right-width: 3px;
+  border-right-color: #e60012;
+}
+[data-skin="taito"] ::-webkit-scrollbar-thumb {
+  background-color: rgb(230 0 18 / 0.35);
+}
+[data-skin="taito"][data-pad] [data-card]:focus {
+  box-shadow: 0 0 0 3px #e60012, 0 14px 40px rgb(230 0 18 / 0.35);
+}
+/* the controls are drawn white on ink (bg-white/…): grey on white here */
+[data-skin="taito"] :is(.bg-white\/\[0\.06\], .bg-white\/\[0\.03\], .bg-white\/5) {
+  background-color: #f1f1f1;
+}
+[data-skin="taito"] :is(.hover\:bg-white\/\[0\.1\], .hover\:bg-white\/5, .hover\:bg-white\/\[0\.03\]):hover {
+  background-color: #fde8ea;
+}
+[data-skin="taito"] [data-brandbar] button:hover {
+  color: #e60012;
+}
+/* the controller settings (stick and pad layouts): light red, the top triangles' pink; the buttons
+   (badges, Assign, Reset) keep their look */
+[data-skin="taito"] .controls-panel.surface {
+  background-color: #fde3e6;
+  box-shadow: 0 1px 3px rgb(230 0 18 / 0.12), 0 0 0 1px rgb(230 0 18 / 0.18);
+}
+[data-skin="taito"] .controls-panel [data-slot="select-trigger"] {
+  background-color: #f8c4c9;
+}
+[data-skin="taito"] .controls-panel [data-slot="select-trigger"]:hover {
+  background-color: #f4a9b0;
+}
+[data-skin="taito"] .controls-panel .divide-border\/60 > :not(:last-child) {
+  border-color: rgb(230 0 18 / 0.15);
 }

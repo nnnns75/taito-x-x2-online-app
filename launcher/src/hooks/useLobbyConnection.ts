@@ -6,6 +6,6 @@ import { useLobby } from "@/stores";
 export function useLobbyConnection() {
   const { data } = useAppState();
   useEffect(() => useLobby.getState().start(), []);
-  const ready = (data?.games ?? []).filter((g) => g.supported && g.library.state === "ready").map((g) => g.id).sort().join(",");
+  const ready = (data?.games ?? []).filter((g) => g.supported && !g.info?.script && g.library.state === "ready").map((g) => g.id).sort().join(",");
   useEffect(() => useLobby.getState().setGames(ready ? ready.split(",") : []), [ready]);
 }

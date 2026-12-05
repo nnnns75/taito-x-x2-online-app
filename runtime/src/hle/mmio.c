@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <process.h>
+#endif
 
 #include "../core.h"
 
@@ -85,10 +88,48 @@ static FILE *open_read(const char *hp) {
 #else
 static FILE *open_read(const char *hp) { return fopen(hp, "rb"); }
 #endif
+/* a FILE over a memory buffer: fmemopen, or on Windows (no fmemopen) a copy in a temporary
+   file the system deletes when it is closed */
+static FILE *mem_file(void *buf, size_t size, bool write) {
+#ifndef _WIN32
+    return fmemopen(buf, size, write ? "r+b" : "rb");
+#else
+    static unsigned n;
+    const char *dir = getenv("TEMP");
+    char path[600];
+    snprintf(path, sizeof path, "%s\\x2-mmio-%lu-%u.tmp", dir ? dir : ".", (unsigned long)_getpid(), __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED));
+    FILE *f = fopen(path, "w+bTD");
+    if (f && (fwrite(buf, 1, size, f) != size || fseek(f, 0, SEEK_SET))) fclose(f), f = NULL;
+    return f;
+#endif
+}
 /* mmioOpenA(path, info, flags) */
 static void mmioOpenA(X2Cpu *c) {
-    u32 flags = ARG(2);
+    u32 flags = ARG(2), info = ARG(1);
     char hp[1100];
+    if (!ARG(0)) {
+        /* no file name: a memory file, MMIOINFO's fccIOProc FOURCC_MEM and its buffer (pchBuffer,
+           cchBuffer); Raiden IV reads its sounds so. Without a buffer there is nothing to open. */
+        u32 buf = info ? RD32(info + 24) : 0, size = info ? RD32(info + 20) : 0;
+        FILE *f = info && RD32(info + 4) == 0x204D454Du && buf && size ? mem_file(X2P(buf), size, (flags & 3) != 0) : NULL;
+        if (!f) {
+            if (info) WR16(info + 12, MMIOERR_CANNOTOPEN);
+            RET(0);
+            return;
+        }
+        pthread_mutex_lock(&mmio_lock);
+        for (u32 i = 0; i < MAX_MMIO; i++)
+            if (!mmios[i].f) {
+                mmios[i] = (Mmio){f, 0, 0};
+                pthread_mutex_unlock(&mmio_lock);
+                RET(HMMIO_BASE + i);
+                return;
+            }
+        pthread_mutex_unlock(&mmio_lock);
+        fclose(f);
+        RET(0);
+        return;
+    }
     x2_host_path(GSTR(ARG(0)), hp, sizeof hp);
     const char *mode = flags & 0x1000 /* MMIO_CREATE */ ? "w+b" : (flags & 3) ? "r+b" : "rb";
     FILE *f = mode[1] == 'b' ? open_read(hp) : fopen(hp, mode); /* "rb": read only */

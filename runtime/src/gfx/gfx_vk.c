@@ -709,9 +709,10 @@ static VTex *tex_new(u32 fmt, u32 w, u32 h, u32 levels, bool rt, bool cube, u32 
         else if (fmt == GFX_FMT_A8L8)
             sw = (VkComponentMapping){VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R,
                                       VK_COMPONENT_SWIZZLE_G};
-        else if (fmt == GFX_FMT_BGRX8)
-            sw.a = VK_COMPONENT_SWIZZLE_ONE;
     }
+    /* X8R8G8B8 reads alpha 1, a render target too (sampled afterwards): Raiden III draws its frame
+       into one and blends it onto the back buffer by its alpha, which the draws left at 0 (black) */
+    if (fmt == GFX_FMT_BGRX8) sw.a = VK_COMPONENT_SWIZZLE_ONE;
     t->view = make_view(t, sw, aspect_of(t) & ~VK_IMAGE_ASPECT_STENCIL_BIT);
     if (rt) {
         VkComponentMapping id = {0};
@@ -759,6 +760,15 @@ static void do_tex_destroy(GfxId id) {
  * between the draws around it) */
 static bool dxt_decode(VTex *t, u32 level, u32 face, u32 x, u32 y, u32 w, u32 h, const u8 *blocks, u32 bw, u32 bh);
 static void upload(VTex *t, u32 level, u32 face, u32 x, u32 y, u32 w, u32 h, const u8 *data, u32 pitch) {
+    /* larger than a quarter of the frame ring once expanded to 4 bytes a texel (Akai Katana's
+       4096x4096 A1R5G5B5 atlas: 64 MB): upload in horizontal bands, else it would not fit at all */
+    if ((u64)w * h * 4 > RING_SIZE / 4 && h > 4) {
+        u32 h1 = (h / 2 + 3) & ~3u; /* whole DXT block rows */
+        u32 rows1 = t->dxt ? h1 / 4 : h1;
+        upload(t, level, face, x, y, w, h1, data, pitch);
+        upload(t, level, face, x, y + h1, w, h - h1, data + (size_t)rows1 * pitch, pitch);
+        return;
+    }
     if (t->dxt && dxt_decode(t, level, face, x, y, w, h, data, (w + 3) / 4, (h + 3) / 4)) return;
     u32 bw, bpp = gfx_fmt_block_bytes(t->fmt, &bw);
     u8 *tmp = NULL;
@@ -1634,6 +1644,7 @@ typedef struct {
     u32 stride[10];
     u32 cfmt[4], dfmt, ncolor;
     u8 blend, src, dst, op, srca, dsta, opa, wmask;
+    u32 inst; /* bindings read once per instance (1 << binding) */
 } PipeKey;
 typedef struct PipeEnt {
     PipeKey k;
@@ -1709,7 +1720,8 @@ static VkPipeline pipe_create(const PipeKey *k, VkShaderModule vm, VkShaderModul
             for (int a = 0; a < 16; a++) used |= k->afmt[a] && k->abuf[a] == b;
             if (used)
                 vb[nvb++] =
-                    (VkVertexInputBindingDescription){b, b == 9 ? 0 : k->stride[b], VK_VERTEX_INPUT_RATE_VERTEX};
+                    (VkVertexInputBindingDescription){b, b == 9 ? 0 : k->stride[b],
+                                                      k->inst & (1u << b) ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX};
         }
     for (u32 a = 0; a < 16; a++)
         if (k->afmt[a]) {
@@ -2197,14 +2209,29 @@ static u32 prim_count_to_verts(u32 prim, u32 n) {
 static void draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexed, s32 base, const u8 *up_verts,
                  u32 up_vbytes, u32 up_stride, const u8 *up_idx, u32 up_isz) {
     VShader *vs = st->vs < MAX_IDS ? shaders[st->vs] : NULL, *ps = st->ps < MAX_IDS ? shaders[st->ps] : NULL;
+    u32 ninst = 1; /* hardware instancing: the count set on the geometry stream */
+    if (!up_verts)
+        for (int s = 0; s < GFX_MAX_STREAMS; s++)
+            if (st->vb_freq[s] & GFX_INDEXED_DATA && (st->vb_freq[s] & 0xFFFFFF)) ninst = st->vb_freq[s] & 0xFFFFFF;
     if (drawlog)
-        x2_log("draw prim %u start %u count %u idx %d up %d / vs %u ps %u decl %u rt0 %u ds %u", prim, start, count,
-               indexed, up_verts != NULL, st->vs, st->ps, st->decl, st->rt[0], st->ds);
+        x2_log("draw prim %u start %u count %u idx %d up %d inst %u freq %x/%x stride %u/%u / vs %u ps %u decl %u rt0 %u ds %u", prim, start, count,
+               indexed, up_verts != NULL, ninst, st->vb_freq[0], st->vb_freq[1], st->vb_stride[0], st->vb_stride[1], st->vs, st->ps, st->decl, st->rt[0], st->ds);
     if (drawlog)
         x2_log("  blend %u %u/%u op %u, alpha test %u func %u ref %u, s0 filt %u/%u s3 filt %u/%u", st->rs[27], st->rs[19],
                st->rs[20], st->rs[171], st->rs[15], st->rs[25], st->rs[24], st->samp[0][5], st->samp[0][6], st->samp[3][5], st->samp[3][6]);
     if (drawlog)
         for (int i = 0; i < 6; i++) x2_log("  c%d = %g %g %g %g", i, psc[i][0], psc[i][1], psc[i][2], psc[i][3]);
+    if (drawlog && !up_verts && getenv("X2_INSTLOG"))
+        for (int s2 = 0; s2 < GFX_MAX_STREAMS; s2++)
+            if (st->vb_freq[s2] & GFX_INSTANCE_DATA) {
+                VBuf *b = st->vb[s2] < MAX_IDS ? bufs[st->vb[s2]] : NULL;
+                if (!b || !b->shadow) continue;
+                for (u32 i = 0; i < ninst && i < 400; i++) {
+                    const float *f = (const float *)(b->shadow + st->vb_offset[s2] + (u64)i * st->vb_stride[s2]);
+                    const u32 *w = (const u32 *)f;
+                    x2_log("  inst %u: v1 %g %g %g %g | v2 %g %g %g %g | col %08x | v5 %g %g | v6 %g %g | v7 %g %g | v8 %g %g", i, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], w[8], f[9], f[10], f[11], f[12], f[13], f[14], f[15], f[16]);
+                }
+            }
     if (!vs || !ps || !vs->ok || !ps->ok) return;
     Decl *dc = st->decl < MAX_IDS ? decls[st->decl] : NULL;
     if (!dc) return;
@@ -2263,7 +2290,8 @@ static void draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
     if (up_verts)
         need += (u64)(vhi - vlo) * up_stride + 16;
     else if (any_stream)
-        for (int s = 0; s < GFX_MAX_STREAMS; s++) need += (u64)(vhi - vlo) * st->vb_stride[s] + 16;
+        for (int s = 0; s < GFX_MAX_STREAMS; s++)
+            need += (u64)(st->vb_freq[s] & GFX_INSTANCE_DATA ? ninst : vhi - vlo) * st->vb_stride[s] + 16;
     ring_reserve(need);
 
     /* textures this draw samples */
@@ -2344,7 +2372,9 @@ static void draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
                 vf = VK_FORMAT_UNDEFINED;
             else if (any_stream) {
                 u32 stride = st->vb_stride[s];
-                u64 from = st->vb_offset[s] + (u64)vlo * stride, len = (u64)(vhi - vlo) * stride;
+                bool per_inst = st->vb_freq[s] & GFX_INSTANCE_DATA;
+                u64 from = st->vb_offset[s] + (per_inst ? 0 : (u64)vlo * stride),
+                    len = (u64)(per_inst ? ninst : vhi - vlo) * stride;
                 if (from >= b->size)
                     vf = VK_FORMAT_UNDEFINED;
                 else {
@@ -2372,6 +2402,7 @@ static void draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
         pk.aoff[loc] = e->offset;
         pk.abuf[loc] = (u8)(1 + s);
         pk.stride[1 + s] = up_verts ? up_stride : st->vb_stride[s];
+        if (!up_verts && st->vb_freq[s] & GFX_INSTANCE_DATA) pk.inst |= 1u << (1 + s);
     }
     if (up_verts) {
         if ((u64)vhi * up_stride > up_vbytes) return;
@@ -2506,9 +2537,9 @@ static void draw(const GfxState *st, u32 prim, u32 start, u32 count, bool indexe
     s32 base_vertex = any_stream ? (indexed ? (s32)(base - vlo) : -(s32)vlo) : (indexed ? base : 0);
     if (use_idx) {
         vkCmdBindIndexBuffer(cmd, fs->ring, ioff, out_isz == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
-        vkCmdDrawIndexed(cmd, nidx, 1, 0, base_vertex, 0);
+        vkCmdDrawIndexed(cmd, nidx, ninst, 0, base_vertex, 0);
     } else {
-        vkCmdDraw(cmd, n, 1, any_stream ? 0 : start, 0);
+        vkCmdDraw(cmd, n, ninst, any_stream ? 0 : start, 0);
     }
     st_draws++;
     if (drawlog) x2_log("  -> drawn (%u verts, target %u)", use_idx ? nidx : n, st->rt[0]);
@@ -2594,6 +2625,7 @@ static bool predict_key(const GfxState *st, u32 prim, bool up, u32 up_stride, bo
         pk->aoff[loc] = e->offset;
         pk->abuf[loc] = (u8)(1 + e->stream);
         pk->stride[1 + e->stream] = up ? up_stride : st->vb_stride[e->stream];
+        if (!up && st->vb_freq[e->stream] & GFX_INSTANCE_DATA) pk->inst |= 1u << (1 + e->stream);
     }
     /* the pass, as select_target will choose it */
     bool need_depth = rs[7] || rs[52];
@@ -3070,6 +3102,7 @@ static void ov_init(VkFormat fmt) {
                          "void main() {\n"
                          "  vec4 t = texture(img, uv);\n"
                          "  if (pc.mode == 2) { o = vec4(t.rgb, 1.0); return; }\n"
+                         "  if (pc.mode == 3) { o = vec4(t.rgb, t.a * pc.col.a); return; }\n"
                          "  if (pc.mode == 1) { o = vec4(pc.col.rgb, t.a * pc.col.a); return; }\n"
                          "  float d = length(uv * 2.0 - 1.0);\n"
                          "  float a = (1.0 - smoothstep(0.92, 1.0, d)) * (d > 0.86 ? 1.0 : 0.35);\n"
@@ -3213,6 +3246,7 @@ void gfx_vk_present(u32 ww, u32 wh) {
     if (t->w * 3 == t->h * 4 && x2_game_letterboxed()) ih = (float)(t->w * 9 / 16);
     s32 x0, yy0, vw, vh;
     gfx_present_fit(sc_extent.width, sc_extent.height, (float)t->w / ih, &x0, &yy0, &vw, &vh);
+    x2_present_rect[0] = x0, x2_present_rect[1] = yy0, x2_present_rect[2] = vw, x2_present_rect[3] = vh;
     /* One pass that clears to black and draws the image as a quad. A clear and a scaling blit
      * left a block of garbage on Mali in the screen tile where the picture ends (beside a 4:3
      * image on the 5:3 tablet). */

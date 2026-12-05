@@ -190,7 +190,7 @@ if(X2_STANDALONE)
       FetchContent_MakeAvailable(SDL3)
     endif()
   endif()
-  add_library(x2rt STATIC src/platform_sdl.c src/overlay.c)
+  add_library(x2rt STATIC src/platform_sdl.c src/overlay.c src/hud_layout.c src/match_hud.c)
   target_compile_options(x2rt PRIVATE -Wall -Wextra -Wno-unused-parameter)
   target_link_libraries(x2rt PUBLIC x2rt_common SDL3::SDL3)
   if(X2_HAVE_VK) # the Vulkan backend (the default renderer there) with its SDL window

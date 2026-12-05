@@ -235,6 +235,118 @@ fn stamp_matches(found: Option<Value>, want: &Value) -> bool {
     found.is_some_and(|f| f["exe_sha256"] == want["exe_sha256"] && f["kit"] == want["kit"])
 }
 
+// ---- keeping a library across updates ----------------------------------------------------
+
+/// What a game library is compiled from: the generated C (stamp.json aside) and recomp.h. A new
+/// recompiler that writes the same code keeps the library: an update needs no compile.
+fn code_stamp_of(gen: &Path, header: &[u8]) -> Result<String> {
+    let mut files: Vec<PathBuf> = fs::read_dir(gen)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.file_name().is_some_and(|n| n != "stamp.json"))
+        .collect();
+    files.sort();
+    let mut h = Sha256::new();
+    h.update((header.len() as u64).to_le_bytes());
+    h.update(header);
+    for p in files {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        h.update((name.len() as u64).to_le_bytes());
+        h.update(name.as_bytes());
+        h.update(fs::metadata(&p).map(|m| m.len()).unwrap_or(0).to_le_bytes());
+        let mut f = fs::File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        std::io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
+    }
+    Ok(format!("{:x}", h.finalize())[..16].to_string())
+}
+
+fn header_of(kit: &Kit) -> Vec<u8> {
+    fs::read(kit.include().join("x2/recomp.h")).unwrap_or_default()
+}
+
+/// A library built from this code and this executable can be kept.
+fn can_reuse(record: &Value, code: &str, exe_sha: &str) -> bool {
+    record["code"].as_str() == Some(code) && record["exe_sha256"].as_str() == Some(exe_sha)
+}
+
+/// The library kept: its record now names the kit in use (and the executable's size and time).
+fn reuse_library(dir: &Path, kit_stamp: &str, (exe_len, exe_mtime): (u64, u64)) -> Result<Value> {
+    if !dir.join(LIB_NAME).is_file() {
+        return Err(format!("{} is missing.", dir.join(LIB_NAME).display()));
+    }
+    let mut record = read_json(&dir.join("library.json")).ok_or("library.json is missing.")?;
+    record["kit"] = json!(kit_stamp);
+    record["exe_len"] = json!(exe_len);
+    record["exe_mtime"] = json!(exe_mtime);
+    fs::write(dir.join("library.json"), serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(record)
+}
+
+/// A library built before codes were kept gets its code, while the kit and the generated C are
+/// still the ones it was built with (only then is the code known). True when written.
+fn backfill_in(lib: &Path, gen: &Path, kit_stamp: &str, header: &[u8]) -> Result<bool> {
+    let (Some(mut record), Some(gen_stamp)) = (read_json(&lib.join("library.json")), read_json(&gen.join("stamp.json"))) else {
+        return Ok(false);
+    };
+    if !record["code"].is_null() || record["kit"] != json!(kit_stamp) || gen_stamp["kit"] != json!(kit_stamp) || gen_stamp["exe_sha256"] != record["exe_sha256"] || !lib.join(LIB_NAME).is_file() {
+        return Ok(false);
+    }
+    record["code"] = json!(code_stamp_of(gen, header)?);
+    fs::write(lib.join("library.json"), serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// After an update: libraries built by another kit are kept when the new recompiler writes the
+/// same code (generating takes seconds or minutes, compiling up to an hour). Libraries built
+/// before codes were kept get theirs first. Returns the games kept and those to rebuild.
+pub fn refresh_libraries(ctx: &Ctx, data: &Path, kit: &Kit, games: &[(&'static Game, PathBuf)]) -> Result<Value> {
+    let header = header_of(kit);
+    let (mut kept, mut rebuild) = (Vec::new(), Vec::new());
+    for (game, exe) in games {
+        ctx.check()?;
+        let (lib, gen) = (lib_dir(data, game.id), gen_dir(data, game.id));
+        let _ = backfill_in(&lib, &gen, &kit.stamp(), &header);
+        let Some(record) = read_json(&lib.join("library.json")) else { continue };
+        if record["kit"] == json!(kit.stamp()) || record["code"].is_null() || kit.x2recomp.is_none() {
+            continue;
+        }
+        match try_reuse(ctx, data, kit, game, exe) {
+            Ok(Some(_)) => kept.push(game.id),
+            _ => rebuild.push(game.id),
+        }
+    }
+    Ok(json!({"kept": kept, "rebuild": rebuild}))
+}
+
+/// Whether a library was built by another kit but can perhaps be kept (its code is known);
+/// libraries built before codes were kept get theirs on the way. No game: nothing to do.
+pub fn libraries_to_refresh(data: &Path, kit: &Kit, games: &[(&'static Game, PathBuf)]) -> bool {
+    let header = header_of(kit);
+    let mut any = false;
+    for (game, _) in games {
+        let (lib, gen) = (lib_dir(data, game.id), gen_dir(data, game.id));
+        let _ = backfill_in(&lib, &gen, &kit.stamp(), &header);
+        if let Some(record) = read_json(&lib.join("library.json")) {
+            any |= record["kit"] != json!(kit.stamp()) && !record["code"].is_null() && lib.join(LIB_NAME).is_file();
+        }
+    }
+    any && kit.x2recomp.is_some()
+}
+
+/// Generates the game's C again and keeps its library when the code is the same.
+fn try_reuse(ctx: &Ctx, data: &Path, kit: &Kit, game: &Game, exe: &Path) -> Result<Option<Value>> {
+    let gen = generate(ctx, data, kit, game, exe)?;
+    let dir = lib_dir(data, game.id);
+    let Some(record) = read_json(&dir.join("library.json")) else { return Ok(None) };
+    let exe_sha = read_json(&gen.join("stamp.json")).and_then(|s| s["exe_sha256"].as_str().map(String::from)).unwrap_or_default();
+    if !dir.join(LIB_NAME).is_file() || !can_reuse(&record, &code_stamp_of(&gen, &header_of(kit))?, &exe_sha) {
+        return Ok(None);
+    }
+    ctx.progress(json!({"step": "reuse", "game": game.id}));
+    reuse_library(&dir, &kit.stamp(), file_meta(exe)).map(Some)
+}
+
 // ---- generate ---------------------------------------------------------------------------
 
 /// The game's generated C, made again when the executable or the kit changed.
@@ -391,7 +503,12 @@ pub fn build_library(ctx: &Ctx, data: &Path, kit: &Kit, game: &Game, exe: &Path,
     }
     let cc = compiler(data, kit)?;
     let started = std::time::Instant::now();
-    let gen = generate(ctx, data, kit, game, exe)?;
+    let _ = backfill_in(&lib_dir(data, game.id), &gen_dir(data, game.id), &kit.stamp(), &header_of(kit));
+    if let Some(record) = try_reuse(ctx, data, kit, game, exe)? {
+        return Ok(record);
+    }
+    let gen = gen_dir(data, game.id);
+    let code = code_stamp_of(&gen, &header_of(kit))?;
     let dir = lib_dir(data, game.id);
     let obj = dir.join("obj");
     let _ = fs::remove_dir_all(&dir);
@@ -472,6 +589,7 @@ pub fn build_library(ctx: &Ctx, data: &Path, kit: &Kit, game: &Game, exe: &Path,
         "exe_len": exe_len,
         "exe_mtime": exe_mtime,
         "kit": kit.stamp(),
+        "code": code,
         "built": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         "seconds": started.elapsed().as_secs(),
         "size": fs::metadata(&lib).map(|m| m.len()).unwrap_or(0),
@@ -683,5 +801,65 @@ mod tests {
         assert!(stamp_matches(Some(a.clone()), &a));
         assert!(!stamp_matches(Some(json!({"exe_sha256": "y", "kit": "k"})), &a));
         assert!(!stamp_matches(None, &a));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("x2-reuse-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn code_stamp_follows_generated_code_and_header_only() {
+        let d = scratch("code");
+        fs::write(d.join("funcs_000.c"), "int a;").unwrap();
+        fs::write(d.join("table.c"), "int t;").unwrap();
+        let a = code_stamp_of(&d, b"h1").unwrap();
+        fs::write(d.join("stamp.json"), "{\"kit\":\"autre\"}").unwrap(); // the stamp is not code
+        assert_eq!(code_stamp_of(&d, b"h1").unwrap(), a);
+        assert_ne!(code_stamp_of(&d, b"h2").unwrap(), a); // recomp.h changed
+        fs::write(d.join("funcs_000.c"), "int b;").unwrap();
+        assert_ne!(code_stamp_of(&d, b"h1").unwrap(), a); // generated code changed
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_library_is_kept_when_its_code_is_the_same() {
+        let rec = json!({"code": "c1", "exe_sha256": "e1", "kit": "ancien"});
+        assert!(can_reuse(&rec, "c1", "e1"));
+        assert!(!can_reuse(&rec, "c2", "e1")); // the recompiler now writes other code
+        assert!(!can_reuse(&rec, "c1", "e2")); // another executable
+        assert!(!can_reuse(&json!({"exe_sha256": "e1", "kit": "ancien"}), "c1", "e1")); // built before codes were kept
+    }
+
+    #[test]
+    fn reusing_updates_the_record_to_the_new_kit() {
+        let d = scratch("rec");
+        fs::write(d.join(LIB_NAME), "lib").unwrap();
+        fs::write(d.join("library.json"), json!({"code": "c1", "exe_sha256": "e1", "kit": "ancien", "seconds": 2047}).to_string()).unwrap();
+        let rec = reuse_library(&d, "nouveau", (10, 20)).unwrap();
+        assert_eq!(rec["exe_len"], 10);
+        assert_eq!(rec["kit"], "nouveau");
+        assert_eq!(rec["seconds"], 2047);
+        assert_eq!(read_json(&d.join("library.json")).unwrap()["kit"], "nouveau");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn libraries_built_before_get_their_code_while_the_kit_still_matches() {
+        let d = scratch("old");
+        let (lib, gen) = (d.join("lib"), d.join("gen"));
+        fs::create_dir_all(&lib).unwrap();
+        fs::create_dir_all(&gen).unwrap();
+        fs::write(gen.join("funcs_000.c"), "int a;").unwrap();
+        fs::write(gen.join("stamp.json"), json!({"exe_sha256": "e1", "kit": "k1"}).to_string()).unwrap();
+        fs::write(lib.join(LIB_NAME), "lib").unwrap();
+        fs::write(lib.join("library.json"), json!({"exe_sha256": "e1", "kit": "k1"}).to_string()).unwrap();
+        assert!(!backfill_in(&lib, &gen, "k2", b"h").unwrap()); // another kit: its code is unknown
+        assert!(backfill_in(&lib, &gen, "k1", b"h").unwrap());
+        assert_eq!(read_json(&lib.join("library.json")).unwrap()["code"], json!(code_stamp_of(&gen, b"h").unwrap()));
+        assert!(!backfill_in(&lib, &gen, "k1", b"h").unwrap()); // once
+        let _ = fs::remove_dir_all(&d);
     }
 }

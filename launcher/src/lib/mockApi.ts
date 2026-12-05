@@ -21,7 +21,7 @@ const catalog: GameInfo[] = [
   { id: "goketsuji", title: "Gouketsuji Ichizoku Matsuri Senzo Kuyou", board: "Type X2", year: 2012, publisher: "Atlus", layouts: gok },
   { id: "kof2002um", title: "The King of Fighters 2002 Unlimited Match", board: "Type X2", year: 2011, publisher: "SNK Playmore", layouts: kof },
   { id: "kof98umfe", title: "The King of Fighters '98 Ultimate Match Final Edition", board: "Type X2", year: 2011, publisher: "SNK Playmore", layouts: kof },
-  { id: "chaosbreaker", title: "Chaos Breaker", board: "Type X", year: 2004, publisher: "Taito", layouts: bb },
+  { id: "chaosbreaker", title: "Chaos Breaker", board: "NESiCAxLive", year: 2011, publisher: "Taito", layouts: bb },
 ];
 const settings = { fullscreen: false, fps: false, pad: "", scale: 0, vsync: false, log_level: 0, touch: 0, touch_buttons: "", env: "" };
 const entry = (id: string, state: "none" | "ready" | "stale") => ({
@@ -63,6 +63,8 @@ const state: AppStateData = {
 
 export async function mockInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   if (cmd === "load_state") return structuredClone(state);
+  if (cmd === "game_meta") return null;
+  if (cmd === "public_ip") return null;
   if (cmd === "game_art") return null; // the preview has no art: cards show their plain background
   if (cmd === "save_language") state.language = args?.language as string;
   if (cmd === "allow_all_files" && state.android) state.android.all_files = true;

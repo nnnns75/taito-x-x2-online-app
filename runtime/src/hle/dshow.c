@@ -8,6 +8,7 @@
  * its IMemInputPin. EC_COMPLETE is signalled when the decoder runs out. */
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <math.h>
 #include <time.h>
@@ -129,7 +130,7 @@ static void GB_AddFilter(X2Cpu *c) {
         }
         x2_heap_free(0, out);
     }
-    X2_TRACE("dshow: AddFilter(%08x)", filter);
+    X2_TRACE("dshow: AddFilter(%08x) renderer input pin %08x", filter, graph_of(ARG(0))->renderer_in);
     RET(S_OK);
 }
 static void GB_FindFilterByName(X2Cpu *c) {
@@ -137,15 +138,20 @@ static void GB_FindFilterByName(X2Cpu *c) {
     ret_iface(c, g->filter_vr, ARG(2));
 }
 static void open_file(Graph *g, u32 wname);
+static bool connect_renderer(X2Cpu *c, Graph *g);
+/* RenderFile connects the file to a renderer already in the graph, as DirectShow's intelligent
+   connect does: Raiden IV adds its texture renderer first, then renders its movie file */
 static void GB_RenderFile(X2Cpu *c) {
-    open_file(graph_of(ARG(0)), ARG(1));
+    Graph *g = graph_of(ARG(0));
+    open_file(g, ARG(1));
+    if (g->renderer_in && g->video && !g->connected) connect_renderer(c, g);
     RET(S_OK);
 }
 static void open_file(Graph *g, u32 wname) {
     u16 *w = GWSTR(wname);
-    size_t k = 0;
-    for (; w && w[k] && k + 1 < sizeof g->file; k++) g->file[k] = w[k] < 0x80 ? (char)w[k] : '?';
-    g->file[k] = 0;
+    /* as UTF-8: Raiden IV's movie is "raiden4_ｃ50.m1v", a full-width c */
+    if (w) x2_wstr_utf8(w, g->file, sizeof g->file);
+    else g->file[0] = 0;
     char hp[1024];
     x2_host_path(g->file, hp, sizeof hp);
     if (g->video) x2_video_close(g->video);
@@ -161,11 +167,14 @@ static void open_file(Graph *g, u32 wname) {
 }
 /* IMediaControl::RenderFile(BSTR): as IGraphBuilder::RenderFile (Chaos Code's movie.wmv) */
 static void MC_RenderFile(X2Cpu *c) {
-    open_file(graph_of(ARG(0)), ARG(1));
+    Graph *g = graph_of(ARG(0));
+    open_file(g, ARG(1));
+    if (g->renderer_in && g->video && !g->connected) connect_renderer(c, g);
     RET(S_OK);
 }
 static void GB_AddSourceFilter(X2Cpu *c) {
     Graph *g = graph_of(ARG(0));
+    X2_TRACE("dshow: AddSourceFilter");
     open_file(g, ARG(1));
     ret_iface(c, g->filter_vr, ARG(3));
 }
@@ -344,6 +353,13 @@ static void feeder(X2Cpu *c) {
     RET(0);
 }
 
+/* IGraphBuilder::Connect / ConnectDirect and our output pin's Connect: the game joins the source's
+   pin to its renderer's itself (Raiden IV, after AddSourceFilter) */
+static void GB_Connect(X2Cpu *c) {
+    Graph *g = graph_of(ARG(0));
+    if (g && g->renderer_in && g->video && !g->connected) connect_renderer(c, g);
+    RET(S_OK);
+}
 static void GB_Render(X2Cpu *c) {
     Graph *g = graph_of(ARG(0));
     if (g->renderer_in && g->video && !g->connected) connect_renderer(c, g);
@@ -396,6 +412,10 @@ static void *monitor(void *arg) {
 /* ---- IMediaControl ----------------------------------------------------------------- */
 static void MC_Run(X2Cpu *c) {
     Graph *g = graph_of(ARG(0));
+    /* a renderer of the game's in the graph, never connected (the game connected its pins itself,
+       through calls this graph only acknowledges): connect it now (Raiden IV) */
+    X2_TRACE("dshow: Run (renderer pin %08x, connected %d)", g->renderer_in, g->connected);
+    if (g->renderer_in && g->video && !g->connected) connect_renderer(c, g);
     g->running = true;
     active = g;
     if (g->video) {
@@ -568,7 +588,23 @@ static void D_GetTypeInfoCount(X2Cpu *c) { WR32(ARG(1), 0); RET(S_OK); }
 /* ---- stand-in filter / pin (what FindFilterByName/FindPin hand out) ------------- */
 static void F_GetClassID(X2Cpu *c) { memset(X2P(ARG(1)), 0, 16); RET(S_OK); }
 static void F_GetState(X2Cpu *c) { WR32(ARG(2), graph_of(ARG(0))->running ? 2 : 0); RET(S_OK); }
-static void F_FindPin(X2Cpu *c) { ret_iface(c, graph_of(ARG(0))->pin, ARG(2)); }
+/* A Windows Media file's source is the WM ASF Reader, whose pins are "Raw Video 0" and
+ * "Raw Audio 1": asking it for another name fails (Akai Katana asks for "Output" and builds its
+ * SampleGrabber chain only when that fails). Other files keep the lenient answer. */
+static bool asf_source(const Graph *g) {
+    const char *dot = strrchr(g->file, '.');
+    return dot && (!strcasecmp(dot, ".wmv") || !strcasecmp(dot, ".asf") || !strcasecmp(dot, ".wma"));
+}
+static void F_FindPin(X2Cpu *c) {
+    Graph *g = graph_of(ARG(0));
+    u16 *w = GWSTR(ARG(1));
+    if (w && asf_source(g) && !(w[0] == 'R' && w[1] == 'a' && w[2] == 'w')) {
+        WR32(ARG(2), 0);
+        RET(0x80040216u); /* VFW_E_NOT_FOUND */
+        return;
+    }
+    ret_iface(c, g->pin, ARG(2));
+}
 static void F_EnumPins(X2Cpu *c) {
     Graph *g = graph_of(ARG(0));
     WR32(ARG(1), tear(g, vt_enum, "IEnumPins"));
@@ -883,11 +919,11 @@ static void init_vtables(void) {
         M(RemoveFilter, Ok, 2),
         U(EnumFilters, 2),
         M(FindFilterByName, GB_FindFilterByName, 3),
-        M(ConnectDirect, Ok, 4),
+        M(ConnectDirect, GB_Connect, 4),
         M(Reconnect, Ok, 2),
         M(Disconnect, Ok, 2),
         M(SetDefaultSyncSource, Ok, 1),
-        M(Connect, Ok, 3),
+        M(Connect, GB_Connect, 3),
         M(Render, GB_Render, 2),
         M(RenderFile, GB_RenderFile, 3),
         M(AddSourceFilter, GB_AddSourceFilter, 4),
@@ -1005,7 +1041,7 @@ static void init_vtables(void) {
     };
     vt_filter = x2_com_vtable("IBaseFilter", bf, sizeof bf / sizeof *bf);
     static const X2Method pin[] = {
-        TEAR_IUNKNOWN, M(Connect, Ok, 3), M(ReceiveConnection, Ok, 3), M(Disconnect, Ok, 1),
+        TEAR_IUNKNOWN, M(Connect, GB_Connect, 3), M(ReceiveConnection, Ok, 3), M(Disconnect, Ok, 1),
         M(ConnectedTo, P_ConnectedTo, 2), U(ConnectionMediaType, 2), M(QueryPinInfo, P_QueryPinInfo, 2),
         M(QueryDirection, P_QueryDirection, 2), U(QueryId, 2), M(QueryAccept, Ok, 2), U(EnumMediaTypes, 2),
         U(QueryInternalConnections, 3), M(EndOfStream, Ok, 1), M(BeginFlush, Ok, 1), M(EndFlush, Ok, 1),

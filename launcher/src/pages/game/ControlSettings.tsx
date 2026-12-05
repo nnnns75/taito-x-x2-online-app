@@ -13,7 +13,7 @@ export function ControlSettings({ game, s, set }: { game: GameEntry; s: GameSett
   const same = (a: string, b: string) => padOf(layoutOf(game.id, a)) === padOf(layoutOf(game.id, b));
   const preset = layouts.find((l) => same(l.pad, s.pad));
   return (
-    <Section title={t("controls.title")} description={t("controls.description")}>
+    <Section className="controls-panel" title={t("controls.title")} description={t("controls.description")}>
       <SelectRow
         title={t("controls.layout")}
         description={t("controls.layoutText")}

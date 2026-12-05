@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { Building2, CalendarDays, Cpu, Gamepad2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Building2, CalendarDays, Cpu, Gamepad2, Swords, Users } from "lucide-react";
 import { JobProgress } from "@/components/common";
-import { GameAction, InfoChip, LibraryStatusIcon } from "@/components/games";
-import { useAction, useAppState, useGameArt } from "@/hooks";
+import { FavoriteButton, GameAction, InfoChip, LibraryStatusIcon } from "@/components/games";
+import { useAction, useAppState, useGameArt, useGameMeta, usePlayerCounts } from "@/hooks";
 import { api } from "@/lib";
 import type { GameEntry } from "@/lib";
 import { useUi } from "@/stores";
@@ -12,12 +13,15 @@ import { useUi } from "@/stores";
  *  the keyboard) the card is one stop: A / Enter plays the game (its page when it can't start
  *  here), X opens its page; by touch or mouse, the card opens the page and Play plays. */
 export function GameCard({ game }: { game: GameEntry }) {
+  const { t } = useTranslation();
   const go = useUi((s) => s.go);
   const { data } = useAppState();
   const { data: art } = useGameArt(game.id);
+  const { data: meta } = useGameMeta(game.id);
   const launch = useAction(api.launch);
   const ref = useRef<HTMLDivElement>(null);
   const info = game.info;
+  const players = usePlayerCounts().get(game.id);
   const playable = !!data?.can_play && game.supported && game.found && game.library.state === "ready" && !data.running;
   const open = () => go("game", game.id);
   const play = () => (playable ? launch.mutate(game.id) : open());
@@ -66,17 +70,33 @@ export function GameCard({ game }: { game: GameEntry }) {
         </div>
       )}
       <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-t from-black/90 via-black/45 to-black/20" />
+      {/* the logo found online, on a white card, unless the user's own media shows it already */}
+      {meta?.logo && !meta.local_art && (
+        <div className="pointer-events-none absolute right-4 top-1/2 -z-10 flex size-28 -translate-y-1/2 items-center justify-center rounded-xl bg-white p-2 shadow-lg">
+          <img src={meta.logo} alt="" className="max-h-full max-w-full object-contain" />
+        </div>
+      )}
       <div className="pointer-events-none flex items-start justify-between gap-2 p-3">
-        {info ? (
+        {!info && meta ? (
+          <div className="flex flex-wrap gap-1">
+            {meta.year && <InfoChip icon={<CalendarDays />}>{meta.year}</InfoChip>}
+            {meta.publisher && <InfoChip icon={<Building2 />}>{meta.publisher}</InfoChip>}
+          </div>
+        ) : info ? (
           <div className="flex flex-wrap gap-1">
             <InfoChip icon={<Cpu />} title={info.board}>{info.board.replace(/^Type /, "")}</InfoChip>
             <InfoChip icon={<CalendarDays />}>{info.year}</InfoChip>
             <InfoChip icon={<Building2 />}>{info.publisher}</InfoChip>
+            {players && <InfoChip icon={<Users />} title={t("library.playersOnline", { count: players.online })}>{players.online}</InfoChip>}
+            {players && players.match > 0 && <InfoChip icon={<Swords />} title={t("library.inMatch", { count: players.match })}>{players.match}</InfoChip>}
           </div>
         ) : (
           <span />
         )}
-        <LibraryStatusIcon game={game} />
+        <div className="flex items-center gap-1">
+          <FavoriteButton id={game.id} tabIndex={-1} />
+          <LibraryStatusIcon game={game} />
+        </div>
       </div>
       <div className="pointer-events-none flex-1" />
       <div className="flex items-end justify-between gap-3 p-4 pt-0">

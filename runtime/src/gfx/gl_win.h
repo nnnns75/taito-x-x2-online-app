@@ -50,6 +50,10 @@
     X(glDrawBuffers) \
     X(glDrawElements) \
     X(glDrawElementsBaseVertex) \
+    X(glVertexAttribDivisor) \
+    X(glDrawElementsInstancedBaseVertex) \
+    X(glDrawElementsInstanced) \
+    X(glDrawArraysInstanced) \
     X(glEnable) \
     X(glEnableVertexAttribArray) \
     X(glEndQuery) \
@@ -155,6 +159,10 @@ X2_GL_FUNCS(X)
 #define glDrawBuffers x2p_glDrawBuffers
 #define glDrawElements x2p_glDrawElements
 #define glDrawElementsBaseVertex x2p_glDrawElementsBaseVertex
+#define glVertexAttribDivisor x2p_glVertexAttribDivisor
+#define glDrawElementsInstancedBaseVertex x2p_glDrawElementsInstancedBaseVertex
+#define glDrawElementsInstanced x2p_glDrawElementsInstanced
+#define glDrawArraysInstanced x2p_glDrawArraysInstanced
 #define glEnable x2p_glEnable
 #define glEnableVertexAttribArray x2p_glEnableVertexAttribArray
 #define glEndQuery x2p_glEndQuery

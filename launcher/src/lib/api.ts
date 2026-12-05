@@ -1,4 +1,4 @@
-import type { AppStateData, DeviceList, GameSettings, ReleaseInfo } from "@/lib/types";
+import type { AppStateData, DeviceList, GameMeta, GameSettings, ReleaseInfo } from "@/lib/types";
 import { mockInvoke } from "@/lib/mockApi";
 
 /** In the app: the Rust commands (src-tauri/src/lib.rs). In a plain browser (npm run dev):
@@ -15,6 +15,7 @@ export const api = {
   loadState: () => call<AppStateData>("load_state"),
   /** A game's art for its card (ES-DE media or a libretro thumbnail) as a data: URL, or null. */
   gameArt: (id: string) => call<string | null>("game_art", { id }),
+  gameMeta: (id: string) => call<GameMeta | null>("game_meta", { id }),
   addGame: (path: string) => call<{ id: string; title: string }>("add_game", { path }),
   /** Every supported game under a folder of game folders, added (or its folder updated). */
   scanFolder: (path: string) => call<{ id: string; title: string; new: boolean }[]>("scan_folder", { path }),
@@ -30,6 +31,7 @@ export const api = {
   launch: (id: string) => call<void>("launch", { id }),
   /** A lobby match: the game with the match's environment over its settings (nothing saved). */
   launchMatch: (id: string, env: Record<string, string>) => call<void>("launch_match", { id, env }),
+  publicIp: () => call<{ ip: string; shared: boolean } | null>("public_ip"),
   /** x2-tailnet (the built-in Tailscale node): starting, running (with its address), error or missing. */
   tailnetStatus: () => call<{ state: "starting" | "running" | "error" | "missing"; ip?: string; error?: string }>("tailnet_status"),
   tailnetPeer: (ip: string) => call<void>("tailnet_peer", { ip }),

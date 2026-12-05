@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader, Row, Section } from "@/components/common";
 import { useAppState } from "@/hooks";
 import { LanguageRow } from "@/pages/about/LanguageRow";
+import { SkinRow } from "@/pages/about/SkinRow";
 import { UpdatesSection } from "@/pages/about/UpdatesSection";
 
 export function AboutPage() {
@@ -14,6 +15,7 @@ export function AboutPage() {
       <PageHeader kicker={t("nav.about")} title="Type X Recomp" description={t("about.description")} />
       <Section title={t("about.settings")}>
         <LanguageRow language={data.language} />
+        <SkinRow />
       </Section>
       <UpdatesSection version={data.version} automatic={data.check_updates} />
       <Section title={t("about.noFiles")}>

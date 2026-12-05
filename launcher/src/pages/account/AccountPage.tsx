@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader, Section } from "@/components/common";
 import { PlayersPanel } from "@/components/lobby";
 import { Button } from "@/components/ui";
+import { DirectMatch } from "@/pages/account/DirectMatch";
 import { LoginForm } from "@/pages/account/LoginForm";
 import { ProfileView } from "@/pages/account/ProfileView";
 import { useLobby } from "@/stores";
@@ -52,6 +53,7 @@ export function AccountPage() {
           )}
         </div>
       </div>
+      {!other && <DirectMatch />}
     </>
   );
 }

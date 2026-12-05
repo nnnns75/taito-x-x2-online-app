@@ -2,9 +2,9 @@ import { FolderOpen, FolderSync, Trash2, X } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { JobProgress, PageHeader, Row, Section } from "@/components/common";
-import { GameAction, LibraryBadge } from "@/components/games";
+import { FavoriteButton, GameAction, LibraryBadge } from "@/components/games";
 import { Button } from "@/components/ui";
-import { useAction, useAppState } from "@/hooks";
+import { useAction, useAppState, useGameMeta } from "@/hooks";
 import { api, pickFolder, reveal } from "@/lib";
 import { bytes, when } from "@/lib";
 import type { GameEntry } from "@/lib";
@@ -27,6 +27,7 @@ export function GamePage() {
   const { t, i18n } = useTranslation();
   const { data } = useAppState();
   const { gameId, go } = useUi();
+  const { data: meta } = useGameMeta(gameId ?? "");
   const add = useAction(api.addGame, t("game.folderUpdated"));
   const del = useAction(api.deleteBuilds, t("game.buildsDeleted"));
   const remove = useAction(({ id }: { id: string }) => api.removeGame(id, true));
@@ -41,11 +42,13 @@ export function GamePage() {
     <>
       <GameBanner id={game.id}>
         <PageHeader
-          kicker={game.info ? `${game.info.board} · ${game.info.year} · ${game.info.publisher}` : undefined}
+          kicker={game.info ? `${game.info.board} · ${game.info.year} · ${game.info.publisher}` : meta ? [meta.year, meta.publisher].filter(Boolean).join(" · ") : undefined}
+          description={meta ? [meta.developer && t("game.developer", { name: meta.developer }), meta.genre, meta.released && t("game.released", { date: meta.released })].filter(Boolean).join(" · ") : undefined}
           title={game.title}
           actions={
             <>
               {building && <Button variant="secondary" onClick={() => cancel.mutate(undefined)}><X /> {t("common.cancel")}</Button>}
+              <FavoriteButton id={game.id} className="p-2 [&_svg]:size-5" />
               <GameAction game={game} size="lg" />
             </>
           }
