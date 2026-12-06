@@ -706,7 +706,18 @@ static void hook_detclock(void) {
  * directement). L'attente est retirée de l'horloge du jeu. Le hasard du jeu (Mersenne Twister amorcé
  * par timeGetTime, Gouketsuji) reçoit une graine commune choisie par l'hôte. Contrôle de
  * désynchronisation toutes les 2 s (empreinte de l'état du générateur). Voyant en haut à gauche :
- * orange = connexion, vert = connecté (10 s), jaune = attente réseau, rouge = désynchronisé. */
+ * orange = connexion, vert = connecté (10 s), jaune = attente réseau, rouge = désynchronisé.
+ * Replays : avec X2_REPLAY_FILE=chemin (écrit par le launcher ; relatif : dans X2_REPLAY_DIR), chaque
+ * partie en ligne est enregistrée (en-tête RpHead puis, par image, le numéro d'image et les boutons
+ * des deux joueurs : 12 octets, ~2,6 Mo par heure). X2NET_MODE=replay X2_REPLAY_FILE=chemin la rejoue
+ * sans réseau (mêmes graine, délai et horloge du jeu) ; à la fin le jeu se ferme (X2_REPLAY_EXIT=0 :
+ * il reste ouvert et rend la main à la manette).
+ * Spectateurs : X2NET_MODE=watch X2NET_PEER=hôte[:port] suit le match d'un hôte (jusqu'à 8 spectateurs
+ * par hôte ; X2NET_SPECTATORS=0 chez l'hôte : aucun). Le spectateur reçoit l'en-tête (graine, délai) puis
+ * les boutons confirmés des deux joueurs depuis le lancement du jeu, redemande ce qui manque, rattrape le
+ * direct en accéléré puis le suit avec ~1,5 s de retard. Il n'envoie aucun bouton et ne compte pas au
+ * classement. Paquets du spectateur : côté 3 (ignorés par les versions sans spectateur, qui jouent donc
+ * toujours avec un hôte récent). Avec X2_REPLAY_FILE, le spectateur enregistre aussi un replay. */
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <poll.h>
@@ -719,6 +730,9 @@ static void hook_detclock(void) {
 #define NP_RING 4096
 #define NP_CHK 120 /* images entre deux contrôles */
 enum { NP_HELLO = 1, NP_INPUT = 2, NP_BYE = 3 };
+/* spectateurs (4 et 5 : classement) : demande (spectateur -> hôte), en-tête, boutons, fin, attente */
+enum { NP_WATCH = 6, NP_SPEC_HEAD = 7, NP_SPEC_IN = 8, NP_SPEC_END = 9, NP_SPEC_WAIT = 10 };
+#define NP_SPECTATOR 3 /* côté des paquets d'un spectateur */
 typedef struct __attribute__((packed)) {
     uint32_t magic;
     uint8_t type, side;
@@ -736,6 +750,17 @@ static int np_have_peer, np_got_hello, np_peer_ok, np_desync, np_goketsuji;
 static uint32_t np_delay = 3, np_seed, np_seeds, np_game;
 static int np_delay_set; /* X2NET_DELAY donné : ce joueur garde son délai */
 static uint32_t np_cfg; /* empreinte des réglages de boutons du jeu (doivent être identiques) */
+#define RP_MAGIC 0x50523258u /* "X2RP" */
+#define RP_VER 1
+typedef struct { uint32_t magic, ver, np_ver, game, seed, cfg, delay, side, goketsuji, first, reserved[6]; } RpHead; /* 64 octets */
+typedef struct { uint32_t n, a, b; } RpRec;
+static int np_replay;  /* X2NET_MODE=replay */
+static int np_watch;   /* X2NET_MODE=watch : spectateur */
+static volatile int np_fast; /* spectateur en rattrapage : Sleep ne dort pas */
+static FILE *rp_out, *rp_in;
+static RpRec rp_next;
+static int rp_have, rp_end_left = -1;
+static uint64_t rp_count;
 static pthread_mutex_t np_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t np_cond = PTHREAD_COND_INITIALIZER;
 static pthread_once_t np_once = PTHREAD_ONCE_INIT;
@@ -754,6 +779,30 @@ static uint64_t (*np_time)(void);
 static HostFn np_tick;
 
 static uint64_t np_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+/* Horloge du lecteur en accéléré (spectateur qui rattrape le direct, replay X2_REPLAY_SPEED > 1) :
+ * x2-player cale chaque image sur 1/60 s de son horloge (x2_time_ns) ; remplacée ici par une horloge
+ * qui avance `speed` fois plus vite que le temps réel, sans jamais reculer. */
+static pthread_mutex_t wp_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t wp_real0, wp_fake0;
+static double wp_speed = 1;
+static uint64_t wp_now(void) {
+    pthread_mutex_lock(&wp_lock);
+    uint64_t r = np_now();
+    if (!wp_real0) wp_real0 = wp_fake0 = r;
+    uint64_t f = wp_fake0 + (uint64_t)((double)(r - wp_real0) * wp_speed);
+    pthread_mutex_unlock(&wp_lock);
+    return f;
+}
+static void wp_set(double speed) {
+    if (speed == wp_speed) return;
+    pthread_mutex_lock(&wp_lock);
+    uint64_t r = np_now();
+    if (wp_real0) wp_fake0 += (uint64_t)((double)(r - wp_real0) * wp_speed);
+    else wp_fake0 = r;
+    wp_real0 = r;
+    wp_speed = speed;
+    pthread_mutex_unlock(&wp_lock);
+}
 
 static void jvs_write_state(uint8_t sys, uint16_t p1, uint16_t p2, bool c1, bool c2) { /* = jvs_set_inputs 0.7.6 */
     pthread_mutex_lock(np_jvs_lock);
@@ -817,6 +866,8 @@ static void np_compare(uint32_t f) {
 }
 static void rk_rx(const NpPkt *p);
 static void rk_frame(uint64_t n);
+static void sp_rx(const NpPkt *p, int len, const struct sockaddr_in *src);
+static void sp_host_end(void);
 static void rk_init(const char *id);
 static void *np_rx(void *arg) {
     (void)arg;
@@ -825,7 +876,12 @@ static void *np_rx(void *arg) {
         struct sockaddr_in src;
         socklen_t sl = sizeof src;
         ssize_t r = recvfrom(np_fd, &p, sizeof p, 0, (struct sockaddr *)&src, &sl);
-        if (r < NP_HDR || p.magic != NP_MAGIC || p.side == np_side || p.side < 1 || p.side > 2) continue;
+        if (r < NP_HDR || p.magic != NP_MAGIC) continue;
+        if (np_watch || p.side == NP_SPECTATOR) { /* spectateur, ou demande d'un spectateur à l'hôte */
+            if (p.ver == NP_VER) sp_rx(&p, (int)r, &src);
+            continue;
+        }
+        if (p.side == np_side || p.side < 1 || p.side > 2) continue;
         pthread_mutex_lock(&np_lock);
         if (p.ver != NP_VER) {
             if (np_state == 0) fprintf(stderr, "[x2-net] l'autre console a une autre version du correctif (%u, ici %u)\n", p.ver, NP_VER);
@@ -870,6 +926,7 @@ static void *np_rx(void *arg) {
         } else if (p.type == NP_BYE && np_state == 1) {
             fprintf(stderr, "[x2-net] l'autre joueur a quitté : la partie continue hors ligne\n");
             np_state = 2;
+            if (np_side == 1) sp_host_end();
         }
         pthread_cond_broadcast(&np_cond);
         pthread_mutex_unlock(&np_lock);
@@ -903,7 +960,7 @@ static void np_ident(void) { /* x2_game n'est rempli qu'au chargement du jeu */
     np_game = 2166136261u;
     for (const char *s = id ? id : ""; *s; s++) np_game = (np_game ^ (uint8_t)*s) * 16777619u;
     np_goketsuji = id && !strcmp(id, "goketsuji"); /* même exécutable (taille + point d'entrée) */
-    rk_init(id);
+    if (!np_replay && !np_watch) rk_init(id); /* replay, spectateur : rien à classer */
     /* le nombre de fonctions trouvées dépend de la version du launcher (Gouketsuji : 20749 en 0.7.6,
        20899 ensuite) et pas du jeu : valeur fixe, pour rester compatible avec le correctif Windows 0.7.6 */
     (void)nfuncs;
@@ -911,8 +968,406 @@ static void np_ident(void) { /* x2_game n'est rempli qu'au chargement du jeu */
     if (np_goketsuji) np_config_hash();
     if (!np_goketsuji) fprintf(stderr, "[x2-net] jeu %s : hasard non synchronisé (prévu pour Gouketsuji), désynchronisation possible\n", id ? id : "?");
 }
+static uint32_t np_hash_rng(void) { /* état du Mersenne Twister de Gouketsuji (624 mots + index) */
+    uint32_t h = 2166136261u;
+    for (uint32_t a = 0x10a9df10u; a < 0x10a9e8d4u; a++) h = (h ^ x2_mem[a]) * 16777619u;
+    return h;
+}
+static void rp_path(char *out, size_t n) {
+    const char *f = getenv("X2_REPLAY_FILE"), *d = getenv("X2_REPLAY_DIR");
+    out[0] = 0;
+    if (!f || !*f) return;
+    if (f[0] == '/' || !d || !*d) snprintf(out, n, "%s", f);
+    else snprintf(out, n, "%s/%s", d, f);
+}
+static void rp_start_play(void) { /* np_connect, replay */
+    char path[1024];
+    rp_path(path, sizeof path);
+    RpHead h = {0};
+    rp_in = path[0] ? fopen(path, "rb") : NULL;
+    if (!rp_in || fread(&h, sizeof h, 1, rp_in) != 1 || h.magic != RP_MAGIC) {
+        fprintf(stderr, "[x2-replay] fichier illisible : %s\n", path[0] ? path : "(X2_REPLAY_FILE absent)");
+        np_state = 2;
+        return;
+    }
+    if (h.ver != RP_VER || h.np_ver != NP_VER || h.game != np_game) {
+        fprintf(stderr, "[x2-replay] ce replay vient d'un autre jeu ou d'une autre version (jeu %08x, ici %08x ; version %u/%u)\n", h.game, np_game, h.ver, h.np_ver);
+        np_state = 2;
+        return;
+    }
+    if (np_goketsuji && h.cfg != np_cfg) fprintf(stderr, "[x2-replay] réglages de boutons différents de l'enregistrement : la relecture peut diverger\n");
+    np_seed = h.seed;
+    np_delay = h.delay;
+    np_state = 1;
+    np_connected_at = np_now();
+    fprintf(stderr, "[x2-replay] lecture de %s (graine %08x, délai %u, enregistré par J%u)\n", path, np_seed, np_delay, h.side);
+}
+static void rp_start_rec(void) { /* np_connect, verrou pris, juste connecté */
+    char path[1024];
+    rp_path(path, sizeof path);
+    if (!path[0]) return;
+    rp_out = fopen(path, "wb");
+    if (!rp_out) { fprintf(stderr, "[x2-replay] enregistrement impossible : %s (%s)\n", path, strerror(errno)); return; }
+    RpHead h = {RP_MAGIC, RP_VER, NP_VER, np_game, np_seed, np_cfg, np_delay, (uint32_t)np_side, (uint32_t)np_goketsuji, 0, {0}};
+    fwrite(&h, sizeof h, 1, rp_out);
+    fflush(rp_out);
+    fprintf(stderr, "[x2-replay] enregistrement : %s\n", path);
+}
+static void rp_write(uint64_t n, uint32_t a, uint32_t b) {
+    if (!rp_out) return;
+    RpRec r = {(uint32_t)n, a, b};
+    fwrite(&r, sizeof r, 1, rp_out);
+    if (++rp_count % 60 == 0) fflush(rp_out);
+}
+/* les boutons des deux joueurs à l'image n ; 0 : fin du replay */
+static int rp_read(uint64_t n, uint32_t *a, uint32_t *b) {
+    for (;;) {
+        if (!rp_have) {
+            if (fread(&rp_next, sizeof rp_next, 1, rp_in) != 1) return 0;
+            rp_have = 1;
+        }
+        if (rp_next.n < (uint32_t)n) { rp_have = 0; continue; } /* image sautée (ne devrait pas arriver) */
+        if (rp_next.n > (uint32_t)n) { *a = *b = 0; return 1; }
+        *a = rp_next.a, *b = rp_next.b;
+        rp_have = 0;
+        return 1;
+    }
+}
+static void rp_step(uint64_t n) {
+    uint32_t a = 0, b = 0;
+    if (np_goketsuji && n % NP_CHK == 0 && getenv("X2NET_LOG")) fprintf(stderr, "[x2-net] hasard image %llu : %08x\n", (unsigned long long)n, np_hash_rng());
+    if (rp_end_left < 0 && !rp_read(n, &a, &b)) {
+        const char *e = getenv("X2_REPLAY_EXIT");
+        fprintf(stderr, "[x2-replay] fin du replay (image %llu)\n", (unsigned long long)n);
+        rp_end_left = e && !atoi(e) ? 0 : 90; /* 1,5 s puis fermeture */
+        if (!rp_end_left) { np_state = 2; return; }
+    }
+    if (rp_end_left > 0 && --rp_end_left == 0) {
+        fflush(stderr);
+        _exit(0);
+    }
+    /* au rythme d'une vraie partie (60 images/s) : les fils du jeu (chargements) gardent le même pas
+       qu'à l'enregistrement ; X2_REPLAY_SPEED=2 : deux fois plus vite */
+    static uint64_t t0, n0;
+    static double per = -1;
+    if (per < 0) { const char *v = getenv("X2_REPLAY_SPEED"); double k = v ? atof(v) : 1; per = k > 4 ? 16666667.0 / 4 : k > 0 ? 16666667.0 / k : 16666667.0; } /* au plus x4 */
+    np_fast = per < 16000000.0; /* accéléré : Sleep ne dort pas */
+    if (np_fast) wp_set(16666667.0 / per > 4 ? 4.0 : 16666667.0 / per);
+    uint64_t now = np_now();
+    if (!t0 || now > t0 + (uint64_t)((double)(n - n0) * per) + 100000000ull) t0 = now, n0 = n; /* retard > 0,1 s : on repart d'ici */
+    uint64_t due = t0 + (uint64_t)((double)(n - n0) * per);
+    if (due > now) { struct timespec ts = {(time_t)((due - now) / 1000000000ull), (long)((due - now) % 1000000000ull)}; while (nanosleep(&ts, &ts) && errno == EINTR) {} }
+    jvs_write_state((uint8_t)((a | b) >> 24), (uint16_t)a, (uint16_t)b, (a >> 16) & 1, (b >> 16) & 1);
+}
+
+/* ---- spectateurs ----
+ * Hôte : l'historique des boutons confirmés depuis le début du match (8 octets par image, ~1,7 Mo par
+ * heure) et la liste des spectateurs ; à chaque image il leur envoie les nouvelles images, et sur
+ * demande ce qui leur manque. Spectateur : les images reçues, dans l'ordre, et l'image jusqu'où il a
+ * tout (sp_avail). Tout sous np_lock. */
+#define SP_MAX 8
+#define SP_PER 32 /* images par paquet (deux mots chacune) */
+static uint32_t *hist_a, *hist_b;
+static uint64_t hist_base, hist_len, hist_cap;
+static int hist_started, hist_ended;
+static struct { struct sockaddr_in addr; uint64_t last_rx, sent; int on; } sp_list[SP_MAX];
+static int sp_max = -1;
+/* spectateur */
+static uint32_t *sw_a, *sw_b;
+static uint8_t *sw_got;
+static uint64_t sw_base, sw_cap, sw_avail, sw_latest, sw_last_req;
+static int sw_head, sw_ended, sw_waiting_said;
+
+static void hist_add(uint64_t n, uint32_t a, uint32_t b) { /* np_step, verrou pris */
+    if (!hist_started) hist_base = n, hist_started = 1;
+    if (n < hist_base) return;
+    uint64_t i = n - hist_base;
+    while (hist_len <= i) {
+        if (hist_len == hist_cap) {
+            uint64_t cap = hist_cap ? hist_cap * 2 : 65536;
+            uint32_t *na = realloc(hist_a, cap * 4), *nb = na ? realloc(hist_b, cap * 4) : NULL;
+            if (!na || !nb) { if (na) hist_a = na; return; }
+            hist_a = na, hist_b = nb, hist_cap = cap;
+        }
+        hist_a[hist_len] = hist_b[hist_len] = 0;
+        hist_len++;
+    }
+    hist_a[i] = a, hist_b[i] = b;
+}
+static void sp_send(const struct sockaddr_in *to, NpPkt *p, int n) {
+    if (np_fd < 0) return;
+    p->magic = NP_MAGIC;
+    p->side = (uint8_t)(np_watch ? NP_SPECTATOR : np_side);
+    p->ver = NP_VER;
+    sendto(np_fd, p, (size_t)(NP_HDR + n * 4), 0, (const struct sockaddr *)to, sizeof *to);
+}
+/* hôte : les images [from, ...) au spectateur k, au plus `packets` paquets ; renvoie la suivante */
+static uint64_t sp_push(int k, uint64_t from, int packets) {
+    uint64_t end = hist_base + hist_len;
+    if (from < hist_base) from = hist_base;
+    for (int q = 0; q < packets && from < end; q++) {
+        NpPkt p = {0};
+        p.type = NP_SPEC_IN;
+        uint64_t cnt = end - from > SP_PER ? SP_PER : end - from;
+        p.first = (uint32_t)from;
+        p.n = (uint8_t)(cnt * 2);
+        p.a = (uint32_t)hist_base;
+        p.b = (uint32_t)end;
+        p.c = (uint32_t)hist_ended;
+        for (uint64_t i = 0; i < cnt; i++) p.in[2 * i] = hist_a[from - hist_base + i], p.in[2 * i + 1] = hist_b[from - hist_base + i];
+        sp_send(&sp_list[k].addr, &p, (int)(cnt * 2));
+        from += cnt;
+    }
+    return from;
+}
+static void sp_head_to(const struct sockaddr_in *to) {
+    NpPkt p = {0};
+    if (np_state == 0 || !hist_started) {
+        p.type = NP_SPEC_WAIT;
+        p.a = np_game;
+    } else {
+        p.type = NP_SPEC_HEAD;
+        p.a = np_game, p.b = np_seed, p.c = np_delay, p.d = np_cfg;
+        p.first = (uint32_t)hist_base;
+        p.in[0] = (uint32_t)(hist_base + hist_len);
+        p.in[1] = (uint32_t)np_goketsuji;
+        p.n = 2;
+    }
+    sp_send(to, &p, p.n);
+}
+/* hôte, à chaque image (np_step, verrou pris) : les nouvelles images aux spectateurs */
+static void sp_host_frame(void) {
+    uint64_t now = np_now();
+    for (int k = 0; k < SP_MAX; k++) {
+        if (!sp_list[k].on) continue;
+        if (now - sp_list[k].last_rx > 10000000000ull) { /* plus de nouvelles depuis 10 s */
+            sp_list[k].on = 0;
+            fprintf(stderr, "[x2-spect] spectateur %s:%u parti\n", inet_ntoa(sp_list[k].addr.sin_addr), ntohs(sp_list[k].addr.sin_port));
+            continue;
+        }
+        if (sp_list[k].sent < hist_base + hist_len) sp_list[k].sent = sp_push(k, sp_list[k].sent, 2);
+    }
+}
+static void sp_host_end(void) { /* fin du match (l'autre joueur est parti, ou l'hôte quitte) */
+    hist_ended = 1;
+    for (int k = 0; k < SP_MAX; k++)
+        if (sp_list[k].on) {
+            NpPkt p = {0};
+            p.type = NP_SPEC_END;
+            p.b = (uint32_t)(hist_base + hist_len);
+            for (int i = 0; i < 3; i++) sp_send(&sp_list[k].addr, &p, 0);
+        }
+}
+static void sw_store(uint64_t f, uint32_t a, uint32_t b) {
+    if (f < sw_base) return;
+    uint64_t i = f - sw_base;
+    if (i >= sw_cap) {
+        uint64_t cap = sw_cap ? sw_cap : 65536;
+        while (cap <= i) cap *= 2;
+        uint32_t *na = realloc(sw_a, cap * 4);
+        if (!na) return;
+        sw_a = na;
+        uint32_t *nb = realloc(sw_b, cap * 4);
+        if (!nb) return;
+        sw_b = nb;
+        uint8_t *ng = realloc(sw_got, cap);
+        if (!ng) return;
+        sw_got = ng;
+        memset(sw_got + sw_cap, 0, cap - sw_cap);
+        sw_cap = cap;
+    }
+    sw_a[i] = a, sw_b[i] = b, sw_got[i] = 1;
+    while (sw_avail - sw_base < sw_cap && sw_got[sw_avail - sw_base]) sw_avail++;
+}
+static void sw_request(void) { /* spectateur, verrou pris : « il me faut tout depuis sw_avail » */
+    NpPkt p = {0};
+    p.type = NP_WATCH;
+    p.a = np_game;
+    p.b = (uint32_t)sw_avail;
+    p.c = (uint32_t)sw_head;
+    sp_send(&np_peer, &p, 0);
+    sw_last_req = np_now();
+}
+static void sp_rx(const NpPkt *p, int len, const struct sockaddr_in *src) {
+    pthread_mutex_lock(&np_lock);
+    if (!np_watch) { /* hôte : demande d'un spectateur */
+        if (p->type != NP_WATCH || np_side != 1) goto out;
+        if (sp_max < 0) sp_max = getenv("X2NET_SPECTATORS") ? atoi(getenv("X2NET_SPECTATORS")) : SP_MAX;
+        if (sp_max > SP_MAX) sp_max = SP_MAX;
+        if (p->a != np_game) goto out;
+        int k = -1, free_k = -1, count = 0;
+        for (int i = 0; i < SP_MAX; i++) {
+            if (!sp_list[i].on) { if (free_k < 0) free_k = i; continue; }
+            count++;
+            if (sp_list[i].addr.sin_addr.s_addr == src->sin_addr.s_addr && sp_list[i].addr.sin_port == src->sin_port) k = i;
+        }
+        if (k < 0) {
+            if (count >= sp_max || free_k < 0) goto out; /* complet */
+            k = free_k;
+            sp_list[k].on = 1;
+            sp_list[k].addr = *src;
+            sp_list[k].sent = 0;
+            fprintf(stderr, "[x2-spect] nouveau spectateur %s:%u (%d/%d)\n", inet_ntoa(src->sin_addr), ntohs(src->sin_port), count + 1, sp_max);
+        }
+        sp_list[k].last_rx = np_now();
+        if (getenv("X2NET_LOG")) {
+            static uint64_t said;
+            if (np_now() - said > 2000000000ull) { said = np_now(); fprintf(stderr, "[x2-spect] demande du spectateur : depuis %u (envoyé jusqu'à %llu, historique %llu)\n", p->b, (unsigned long long)sp_list[k].sent, (unsigned long long)(hist_base + hist_len)); }
+        }
+        if (!p->c || np_state == 0 || !hist_started) sp_head_to(src); /* pas encore d'en-tête */
+        if (hist_started) {
+            uint64_t need = p->b;
+            if (need < sp_list[k].sent || sp_list[k].sent == 0) sp_list[k].sent = sp_push(k, need, 8); /* ce qui manque */
+            else if (sp_list[k].sent < hist_base + hist_len) sp_list[k].sent = sp_push(k, sp_list[k].sent, 8);
+            if (hist_ended && need >= hist_base + hist_len) {
+                NpPkt e = {0};
+                e.type = NP_SPEC_END;
+                e.b = (uint32_t)(hist_base + hist_len);
+                sp_send(src, &e, 0);
+            }
+        }
+        goto out;
+    }
+    /* spectateur : seulement l'hôte qu'il suit */
+    if (src->sin_addr.s_addr != np_peer.sin_addr.s_addr || src->sin_port != np_peer.sin_port || p->side != 1) goto out;
+    np_last_rx = np_now();
+    if (p->type == NP_SPEC_WAIT) {
+        if (!sw_waiting_said++) fprintf(stderr, "[x2-spect] l'hôte attend encore son adversaire...\n");
+        if (p->a != np_game) { fprintf(stderr, "[x2-spect] l'hôte lance un autre jeu ou une autre version\n"); np_state = 2; }
+    } else if (p->type == NP_SPEC_HEAD && !sw_head) {
+        if (p->a != np_game) {
+            fprintf(stderr, "[x2-spect] l'hôte lance un autre jeu ou une autre version\n");
+            np_state = 2;
+        } else {
+            np_seed = p->b, np_delay = p->c;
+            if (np_goketsuji && p->d != np_cfg) fprintf(stderr, "[x2-spect] réglages de boutons différents de ceux de l'hôte : l'image peut diverger\n");
+            sw_base = sw_avail = p->first;
+            sw_latest = len >= NP_HDR + 4 ? p->in[0] : p->first;
+            sw_head = 1;
+        }
+    } else if (p->type == NP_SPEC_IN && sw_head) {
+        uint32_t cnt = p->n / 2;
+        for (uint32_t i = 0; i < cnt && i < 32; i++) sw_store((uint64_t)p->first + i, p->in[2 * i], p->in[2 * i + 1]);
+        if (p->b > sw_latest) sw_latest = p->b;
+        if (p->c) sw_ended = 1;
+    } else if (p->type == NP_SPEC_END) {
+        sw_ended = 1;
+        if (p->b > sw_latest) sw_latest = p->b;
+    } else if (p->type == NP_BYE) {
+        sw_ended = 1;
+    }
+    pthread_cond_broadcast(&np_cond);
+out:
+    pthread_mutex_unlock(&np_lock);
+}
+/* spectateur : attend l'en-tête de l'hôte (np_connect) */
+static void sw_connect(void) {
+    pthread_t t;
+    if (pthread_create(&t, NULL, np_rx, NULL)) { np_state = 2; return; }
+    pthread_detach(t);
+    fprintf(stderr, "[x2-spect] spectateur de %s:%u, en attente du match...\n", inet_ntoa(np_peer.sin_addr), ntohs(np_peer.sin_port));
+    uint64_t t0 = np_now();
+    np_last_rx = 0;
+    pthread_mutex_lock(&np_lock);
+    while (!sw_head && np_state == 0) {
+        sw_request();
+        struct timespec dl;
+        clock_gettime(CLOCK_REALTIME, &dl);
+        dl.tv_nsec += 200000000L;
+        if (dl.tv_nsec >= 1000000000L) dl.tv_sec++, dl.tv_nsec -= 1000000000L;
+        pthread_cond_timedwait(&np_cond, &np_lock, &dl);
+        uint64_t now = np_now();
+        if (!np_last_rx && now - t0 > 20000000000ull) {
+            fprintf(stderr, "[x2-spect] l'hôte ne répond pas (pas de match, ou version sans spectateurs)\n");
+            np_state = 2;
+        } else if (now - t0 > 600000000000ull) {
+            fprintf(stderr, "[x2-spect] pas de match au bout de 10 min\n");
+            np_state = 2;
+        }
+    }
+    if (np_state == 0) {
+        np_state = 1;
+        np_connected_at = np_last_rx = np_now();
+        fprintf(stderr, "[x2-spect] match trouvé : graine %08x, délai %u, depuis l'image %llu, direct à l'image %llu\n", np_seed, np_delay,
+                (unsigned long long)sw_base, (unsigned long long)sw_latest);
+        rp_start_rec(); /* avec X2_REPLAY_FILE : replay du match regardé */
+    }
+    pthread_mutex_unlock(&np_lock);
+}
+/* spectateur, à chaque image : les boutons de l'image n, au rythme du direct */
+static void sw_step(uint64_t n) {
+    uint32_t a = 0, b = 0;
+    pthread_mutex_lock(&np_lock);
+    uint64_t last = np_now();
+    static uint64_t waits_ns;
+    uint64_t w0 = last;
+    while (n >= sw_base && n >= sw_avail && !(sw_ended && sw_avail >= sw_latest) && np_state == 1) {
+        if (last - sw_last_req > 50000000ull) sw_request();
+        struct timespec dl;
+        clock_gettime(CLOCK_REALTIME, &dl);
+        dl.tv_nsec += 5000000L;
+        if (dl.tv_nsec >= 1000000000L) dl.tv_sec++, dl.tv_nsec -= 1000000000L;
+        pthread_cond_timedwait(&np_cond, &np_lock, &dl);
+        uint64_t t = np_now();
+        __atomic_fetch_sub(np_off, (int64_t)(t - last), __ATOMIC_RELAXED);
+        last = t;
+        if (t - np_last_rx > 15000000000ull) {
+            fprintf(stderr, "[x2-spect] plus de nouvelles de l'hôte depuis 15 s\n");
+            sw_ended = 1;
+            break;
+        }
+    }
+    waits_ns += np_now() - w0;
+    int over = n >= sw_base && n >= sw_avail;
+    if (!over && n >= sw_base) a = sw_a[n - sw_base], b = sw_b[n - sw_base];
+    uint64_t lag = sw_latest > n ? sw_latest - n : 0;
+    if (np_now() - sw_last_req > 250000000ull) sw_request(); /* signe de vie et accusé */
+    pthread_mutex_unlock(&np_lock);
+    if (over) { /* fin du match : comme la fin d'un replay */
+        static int left = -1;
+        if (left < 0) {
+            const char *e = getenv("X2_REPLAY_EXIT");
+            fprintf(stderr, "[x2-spect] fin du match (image %llu)\n", (unsigned long long)n);
+            if (rp_out) fflush(rp_out);
+            left = e && !atoi(e) ? 0 : 90;
+            if (!left) { np_state = 2; return; }
+        }
+        if (--left <= 0) { fflush(stderr); _exit(0); }
+        jvs_write_state(0, 0, 0, 0, 0);
+        return;
+    }
+    /* rythme : en accéléré (x4) tant qu'on a plus de 1,7 s de retard, puis 60 images/s (un peu moins sous
+       1 s de retard, pour refaire une réserve contre les à-coups du réseau) */
+    static uint64_t t0, n0;
+    static double per0 = -1;
+    np_fast = lag > 100;
+    wp_set(lag > 100 ? 4.0 : 1.0); /* rattrapage 4 fois plus vite (au-delà, le lecteur ne suit plus) */
+    if (lag > 100) {
+        t0 = 0;
+    } else {
+        double per = lag < 60 ? 16666667.0 * 1.05 : 16666667.0;
+        uint64_t now = np_now();
+        if (!t0 || per != per0 || now > t0 + (uint64_t)((double)(n - n0) * per) + 100000000ull) t0 = now, n0 = n, per0 = per;
+        uint64_t due = t0 + (uint64_t)((double)(n - n0) * per);
+        if (due > now) { struct timespec ts = {(time_t)((due - now) / 1000000000ull), (long)((due - now) % 1000000000ull)}; while (nanosleep(&ts, &ts) && errno == EINTR) {} }
+    }
+    static uint64_t said;
+    static uint64_t said_t;
+    if (getenv("X2NET_LOG") && n - said >= 300) {
+        uint64_t t = np_now();
+        fprintf(stderr, "[x2-spect] image %llu, retard %llu images, %.0f images/s (attente réseau %.0f ms, reçu jusqu'à %llu, horloge x%.0f, rapide %d)\n", (unsigned long long)n, (unsigned long long)lag,
+                said_t ? (double)(n - said) * 1e9 / (double)(t - said_t) : 0., waits_ns / 1e6, (unsigned long long)sw_avail, wp_speed, np_fast);
+        waits_ns = 0;
+        said = n, said_t = t;
+    }
+    if (np_goketsuji && n % NP_CHK == 0 && getenv("X2NET_LOG")) fprintf(stderr, "[x2-net] hasard image %llu : %08x\n", (unsigned long long)n, np_hash_rng());
+    rp_write(n, a, b);
+    jvs_write_state((uint8_t)((a | b) >> 24), (uint16_t)a, (uint16_t)b, (a >> 16) & 1, (b >> 16) & 1);
+}
 static void np_connect(void) {
     np_ident();
+    if (np_watch) { sw_connect(); return; }
+    if (np_replay) { rp_start_play(); return; }
     pthread_t t;
     if (pthread_create(&t, NULL, np_rx, NULL)) { np_state = 2; return; }
     pthread_detach(t);
@@ -937,16 +1392,14 @@ static void np_connect(void) {
     np_state = 1;
     np_connected_at = np_last_rx = np_now();
     fprintf(stderr, "[x2-net] connecté ! délai %u images, graine %08x\n", np_delay, np_seed);
+    rp_start_rec();
     pthread_mutex_unlock(&np_lock);
-}
-static uint32_t np_hash_rng(void) { /* état du Mersenne Twister de Gouketsuji (624 mots + index) */
-    uint32_t h = 2166136261u;
-    for (uint32_t a = 0x10a9df10u; a < 0x10a9e8d4u; a++) h = (h ^ x2_mem[a]) * 16777619u;
-    return h;
 }
 static void np_step(uint64_t n) {
     pthread_once(&np_once, np_connect);
     if (np_state != 1) return;
+    if (np_replay) { rp_step(n); return; }
+    if (np_watch) { sw_step(n); return; }
     pthread_mutex_lock(&np_lock);
     while (np_lnext <= n + np_delay) {
         np_local[np_lnext % NP_RING] = np_lnext < np_delay ? 0 : np_local_now;
@@ -956,6 +1409,7 @@ static void np_step(uint64_t n) {
         int k = (int)(n / NP_CHK % 64);
         np_chk_l[k].f = (uint32_t)n;
         np_chk_l[k].h = np_hash_rng();
+        if (getenv("X2NET_LOG")) fprintf(stderr, "[x2-net] hasard image %llu : %08x\n", (unsigned long long)n, np_chk_l[k].h);
         np_compare((uint32_t)n);
     }
     np_send_inputs();
@@ -975,6 +1429,7 @@ static void np_step(uint64_t n) {
         if (t - np_last_rx > 15000000000ull) {
             fprintf(stderr, "[x2-net] plus de nouvelles de l'autre console depuis 15 s : partie hors ligne\n");
             np_state = 2;
+            if (np_side == 1) sp_host_end();
         }
     }
     np_waiting_since = 0;
@@ -982,6 +1437,13 @@ static void np_step(uint64_t n) {
     uint32_t l = np_local[n % NP_RING], r = np_remote[n % NP_RING];
     pthread_mutex_unlock(&np_lock);
     uint32_t a = np_side == 1 ? l : r, b = np_side == 1 ? r : l;
+    rp_write(n, a, b);
+    if (np_side == 1) {
+        pthread_mutex_lock(&np_lock);
+        hist_add(n, a, b);
+        sp_host_frame();
+        pthread_mutex_unlock(&np_lock);
+    }
     jvs_write_state((uint8_t)((a | b) >> 24), (uint16_t)a, (uint16_t)b, (a >> 16) & 1, (b >> 16) & 1);
 }
 /* Horloge du jeu en ligne : ne dépend que du jeu, pas de la machine. Le jeu attend la fin de chaque
@@ -1002,6 +1464,7 @@ static uint64_t np_det_ns(void) {
 static void np_sleep(void *cpu) { /* remplace Sleep (k32_sync.c : do_sleep) */
     uint32_t ms = rd32(((CpuHead *)cpu)->esp + 4);
     if (dg_is_main()) __atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED);
+    if (np_fast) { sched_yield(); return; } /* spectateur qui rattrape le direct : sans attendre */
     if (!ms) { sched_yield(); return; }
     while (ms) {
         uint32_t step = ms > 50 ? 50 : ms;
@@ -1268,6 +1731,18 @@ static void rk_check(void) { /* deux déclarations du même match : concordantes
     }
     rk_my_claim = rk_op_claim = 0;
 }
+/* replay : pseudos et rangs des deux joueurs au début du match, dans <replay>.joueurs (lu par le
+ * launcher pour les parties directes, dont il ne connaît pas l'adversaire) : « côté rang pseudo » */
+static void rp_players(void) {
+    char path[1100];
+    rp_path(path, sizeof path - 16);
+    if (!rp_out || !path[0]) return;
+    strcat(path, ".joueurs");
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "%d %d %s\n%d %d %s\n", np_side, rk_me.rank, rk_me.name, 3 - np_side, rk_op.rank, rk_op.name);
+    fclose(f);
+}
 static void rk_rx(const NpPkt *p) { /* np_rx, verrou pris */
     if (!rk_on) return;
     if (p->type == NP_PROFILE) {
@@ -1284,6 +1759,7 @@ static void rk_rx(const NpPkt *p) { /* np_rx, verrou pris */
             rk_label(rk_op.rank, lb, sizeof lb);
             fprintf(stderr, "[x2-rang] adversaire : %s, %s (%s)\n", rk_op.name, lb, rk_names[rk_op.rank]);
             rk_show(10);
+            rp_players();
         }
     } else if (p->type == NP_RESULT) {
         if ((int)p->a == rk_seq && p->b >= 1 && p->b <= 2) {
@@ -1640,7 +2116,11 @@ static void net_draw(int32_t x, int32_t y, int32_t w, int32_t h) {
     sl_quad((float)x + s, (float)y + s, s, s, tex, 1, r, g, b, 0.9f);
 }
 static void np_bye(void) {
-    if (!net_on || np_state != 1) return;
+    if (net_on && np_side == 1 && !np_watch && pthread_mutex_trylock(&np_lock) == 0) { /* à la sortie : sans attendre */
+        sp_host_end();
+        pthread_mutex_unlock(&np_lock);
+    }
+    if (!net_on || np_state != 1 || np_watch || np_replay) return;
     NpPkt p = {0};
     p.type = NP_BYE;
     for (int i = 0; i < 3; i++) np_sendto(&p, 0);
@@ -1648,8 +2128,10 @@ static void np_bye(void) {
 static void hook_netplay(void) {
     const char *mode = getenv("X2NET_MODE");
     if (!mode || !*mode || !strcmp(mode, "off") || !strcmp(mode, "0")) return;
-    np_side = !strcmp(mode, "host") || !strcmp(mode, "1") ? 1 : !strcmp(mode, "join") || !strcmp(mode, "2") ? 2 : 0;
-    if (!np_side) { fprintf(stderr, "[x2-net] X2NET_MODE=%s inconnu (host ou join)\n", mode); return; }
+    np_replay = !strcmp(mode, "replay");
+    np_watch = !strcmp(mode, "watch");
+    np_side = np_watch ? NP_SPECTATOR : np_replay || !strcmp(mode, "host") || !strcmp(mode, "1") ? 1 : !strcmp(mode, "join") || !strcmp(mode, "2") ? 2 : 0;
+    if (!np_side) { fprintf(stderr, "[x2-net] X2NET_MODE=%s inconnu (host, join, watch ou replay)\n", mode); return; }
     if (!exe_base) dl_iterate_phdr(find_base, NULL);
     const char *names[] = {"jvs_set_inputs", "sys_switches", "player_switches", "coins", "coin_prev.0", "coin_prev.1",
                            "jvs_lock", "x2_guest_clock_frame", "guest_offset", "last_present_guest", "frames_presented",
@@ -1663,7 +2145,9 @@ static void hook_netplay(void) {
     np_game_var = (const void **)a[14];
     const char *d = getenv("X2NET_DELAY");
     if (d && *d >= '0' && *d <= '9' && atoi(d) <= 15) np_delay = (uint32_t)atoi(d), np_delay_set = 1;
+    if (np_replay) goto install; /* ni réseau ni graine : tout vient du fichier */
     int port = getenv("X2NET_PORT") && atoi(getenv("X2NET_PORT")) > 0 ? atoi(getenv("X2NET_PORT")) : 7200;
+    int lport = np_watch ? (getenv("X2NET_WATCH_PORT") ? atoi(getenv("X2NET_WATCH_PORT")) : 0) : port; /* spectateur : port libre */
     const char *peer = getenv("X2NET_PEER");
     if (peer && *peer) {
         char host[256];
@@ -1684,13 +2168,13 @@ static void hook_netplay(void) {
             freeaddrinfo(res);
         } else fprintf(stderr, "[x2-net] adresse %s introuvable\n", h);
     }
-    if (np_side == 2 && !np_have_peer) { fprintf(stderr, "[x2-net] pour rejoindre, indiquez l'adresse de l'hôte (X2NET_PEER)\n"); return; }
+    if (np_side >= 2 && !np_have_peer) { fprintf(stderr, "[x2-net] pour rejoindre ou regarder, indiquez l'adresse de l'hôte (X2NET_PEER)\n"); return; }
     np_fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     struct sockaddr_in me = {0};
     me.sin_family = AF_INET;
-    me.sin_port = htons((uint16_t)port);
+    me.sin_port = htons((uint16_t)lport);
     if (np_fd < 0 || bind(np_fd, (struct sockaddr *)&me, sizeof me)) {
-        fprintf(stderr, "[x2-net] port UDP %d indisponible\n", port);
+        fprintf(stderr, "[x2-net] port UDP %d indisponible\n", lport);
         if (np_fd >= 0) close(np_fd);
         np_fd = -1;
         return;
@@ -1700,13 +2184,20 @@ static void hook_netplay(void) {
         if (fd < 0 || read(fd, &np_seed, 4) != 4) np_seed = (uint32_t)np_now();
         if (fd >= 0) close(fd);
     }
+install:
     if (!jump_to(a[0], (void *)np_jvs_set) || !jump_to(a[7], (void *)np_clock_frame) || !jump_to(a[12], (void *)np_time_get) ||
         !jump_to(a[15], (void *)np_det_ns) || !jump_to(a[16], (void *)np_sleep)) {
         fprintf(stderr, "[x2-net] installation impossible\n");
         return;
     }
     net_on = 1;
-    fprintf(stderr, "[x2-net] netplay : %s, port UDP %d, délai %u\n", np_side == 1 ? "hôte" : "invité", port, np_delay);
+    if (np_replay || np_watch) { /* accéléré possible : l'horloge du lecteur passe par wp_now */
+        if (jump_to(a[11], (void *)wp_now)) np_time = wp_now;
+        else fprintf(stderr, "[x2-net] accéléré indisponible\n");
+    }
+    if (np_replay) { fprintf(stderr, "[x2-replay] mode relecture\n"); return; }
+    if (np_watch) { fprintf(stderr, "[x2-spect] mode spectateur\n"); return; }
+    fprintf(stderr, "[x2-net] netplay : %s, port UDP %d, délai %u\n", np_side == 1 ? "hôte" : "invité", getenv("X2NET_PORT") && atoi(getenv("X2NET_PORT")) > 0 ? atoi(getenv("X2NET_PORT")) : 7200, np_delay);
 }
 
 /* (10) Stick arcade USB : réglage des boutons séparé de celui du Deck. Champ « environnement » :
@@ -3161,6 +3652,7 @@ __attribute__((constructor)) static void start(void) {
 
 __attribute__((destructor)) static void stop(void) {
     np_bye();
+    if (rp_out) fclose(rp_out), rp_out = NULL;
     if (!active) return;
     fflush(stdout);
     fflush(stderr);

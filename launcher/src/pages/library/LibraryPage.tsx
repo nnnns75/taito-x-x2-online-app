@@ -5,7 +5,7 @@ import { Empty, PageHeader, Row, Section, SectionHeading } from "@/components/co
 import { Button } from "@/components/ui";
 import { useAction, useAddGame, useAppState, usePlayerCounts, useScanFolder } from "@/hooks";
 import { api, cn, openUrl, queryClient } from "@/lib";
-import { genreSections, type SectionKey } from "@/lib/genres";
+import { byTitle, genreSections, type SectionKey } from "@/lib/genres";
 import { GameCard } from "@/pages/library/GameCard";
 import { useFavorites, useUi } from "@/stores";
 
@@ -94,7 +94,7 @@ export function LibraryPage() {
               .filter((g) => (counts.get(g.id)?.others ?? 0) > 0) // someone else to play with
               .sort((a, b) => (counts.get(b.id)?.online ?? 0) - (counts.get(a.id)?.online ?? 0)),
           },
-          { key: "favorites" as SectionKey, games: favorites.map((id) => data.games.find((g) => g.id === id)).filter((g) => !!g) },
+          { key: "favorites" as SectionKey, games: byTitle(favorites.map((id) => data.games.find((g) => g.id === id)).filter((g) => !!g)) },
           ...genreSections(data.games),
         ]
           .filter((s) => s.games.length > 0)

@@ -15,7 +15,7 @@ export const applySkin = (skin: Skin) => {
   document.documentElement.dataset.skin = skin;
 };
 
-export type Page = "account" | "library" | "game" | "export" | "tools" | "log" | "about";
+export type Page = "account" | "library" | "replays" | "game" | "export" | "tools" | "log" | "about";
 
 interface Ui {
   page: Page;
@@ -33,7 +33,7 @@ interface Ui {
 
 // "#tools", "#game:kof13": open on that page (screenshots of the browser preview)
 const [hashPage, hashGame] = (typeof location !== "undefined" ? location.hash.slice(1) : "").split(":");
-const PAGES: Page[] = ["account", "library", "game", "export", "tools", "log", "about"];
+const PAGES: Page[] = ["account", "library", "replays", "game", "export", "tools", "log", "about"];
 const MENU_KEY = "x2.menuHidden";
 const stored = (() => {
   try {

@@ -95,6 +95,25 @@ test('défi accepté : match pour les deux, hôte = qui défie, adresse de l\'au
   assert.equal(a.last('players').players.find((p) => p.pseudo === 'Ryuji').status, 'match');
 });
 
+test('match en cours : l\'hôte annonce de quoi le regarder (spectateurs)', () => {
+  const { client } = setup();
+  const a = client('Nico', { ip: '100.64.0.1' });
+  const b = client('Ryuji', { ip: '100.64.0.2' });
+  const c = client('Ken', { ip: '100.64.0.3' });
+  a.say({ type: 'challenge', to: 'Ryuji', game: 'hsf2' });
+  b.say({ type: 'accept', from: 'Nico' });
+  const list = c.last('players').players;
+  const host = list.find((p) => p.pseudo === 'Nico'), guest = list.find((p) => p.pseudo === 'Ryuji');
+  assert.equal(host.watch.game, 'hsf2');
+  assert.equal(host.watch.opponent, 'Ryuji');
+  assert.equal(host.watch.ip, '100.64.0.1');
+  assert.deepEqual(host.watch.ranks, [0, 0]);
+  assert.equal(host.watch.match, a.last('match').match);
+  assert.equal(guest.watch, undefined);
+  a.say({ type: 'match_end', match: a.last('match').match });
+  assert.equal(c.last('players').players.find((p) => p.pseudo === 'Nico').watch, undefined);
+});
+
 test('défi sur un jeu que l\'autre n\'a pas : refusé', () => {
   const { client } = setup();
   const a = client('Nico', { games: ['hsf2', 'vsav'] });

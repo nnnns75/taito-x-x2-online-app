@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { api, inTauri } from "@/lib/api";
 import { toAvatarDataUrl, toRgba64 } from "@/lib/lobby/avatar";
-import { matchEnv } from "@/lib/lobby/matchEnv";
+import { matchEnv, watchEnv } from "@/lib/lobby/matchEnv";
+import { queryClient } from "@/lib/queryClient";
+import type { AppStateData } from "@/lib/types";
 import { AUTO_RESULT_GAMES, declareHint } from "@/lib/lobby/declareHint";
 import { parseMatchLine } from "@/lib/lobby/matchLine";
 import type { ClientMsg, MatchMsg, Player, Profile, RoundResult, ServerMsg } from "@/lib/lobby/protocol";
@@ -33,6 +35,8 @@ interface Lobby {
   toasts: Toast[];
   challenges: Challenge[];
   match: MatchMsg | null;
+  /** the host whose match this computer is watching (spectator), until the game closes */
+  watching: string | null;
   /** avatars by hash (data: URLs) */
   avatars: Record<string, string>;
   /** profiles opened, by pseudo */
@@ -48,6 +52,8 @@ interface Lobby {
   reconnect: () => void;
   challenge: (to: string, game: string) => void;
   answer: (from: string, accept: boolean) => void;
+  /** watch the match `host` is hosting (Player.watch) */
+  watch: (host: string) => Promise<void>;
   setAvatar: (file: Blob) => Promise<void>;
   setPassword: (old: string, neu: string) => void;
   openProfile: (pseudo: string | null) => void;
@@ -99,7 +105,10 @@ export const useLobby = create<Lobby>((set, get) => {
     const test = localStorage.getItem("x2lobby-test")?.split(",");
     try {
       if (!test) await api.tailnetPeer(m.peer);
-      await api.launchMatch(m.game, matchEnv(m, me.pseudo, paths, test ? { peer: test[0], port: test[1] } : undefined));
+      const env = matchEnv(m, me.pseudo, paths, test ? { peer: test[0], port: test[1] } : undefined);
+      const title = queryClient.getQueryData<AppStateData>(["state"])?.games.find((g) => g.id === m.game)?.title;
+      if (title) env.X2RP_TITLE = title;
+      await api.launchMatch(m.game, env);
       const hint = declareHint(m.game, AUTO_RESULT_GAMES);
       if (hint) toast({ kind: "info", text: hint });
     } catch (e) {
@@ -265,6 +274,7 @@ export const useLobby = create<Lobby>((set, get) => {
     toasts: [],
     challenges: [],
     match: null,
+    watching: null,
     avatars: {},
     profiles: {},
     viewing: null,
@@ -298,6 +308,25 @@ export const useLobby = create<Lobby>((set, get) => {
       void tick();
     },
     challenge: (to, game) => send({ type: "challenge", to, game }),
+    watch: async (pseudo) => {
+      const me = get().me;
+      const host = get().players.find((p) => p.pseudo === pseudo);
+      if (!me || !host?.watch || get().match || get().watching) return;
+      const test = localStorage.getItem("x2lobby-test")?.split(",");
+      const env = watchEnv(host, me.pseudo, test ? { peer: test[0], port: test[1] } : undefined);
+      if (!env) return;
+      const title = queryClient.getQueryData<AppStateData>(["state"])?.games.find((g) => g.id === host.watch?.game)?.title;
+      if (title) env.X2RP_TITLE = title;
+      set({ watching: pseudo });
+      try {
+        if (!test) await api.tailnetPeer(host.watch.ip);
+        await api.launchMatch(host.watch.game, env);
+      } catch (e) {
+        toast({ kind: "info", text: String(e) });
+        set({ watching: null });
+        if (inTauri && !test) void api.tailnetPeer("").catch(() => {});
+      }
+    },
     answer: (from, accept) => {
       send({ type: accept ? "accept" : "decline", from });
       set((s) => ({ challenges: s.challenges.filter((c) => c.from !== from) }));
@@ -329,6 +358,10 @@ export const useLobby = create<Lobby>((set, get) => {
       if (r && m && r.match === m.match) send({ type: "result", match: r.match, round: r.round, won: r.won });
     },
     onGameState: (running) => {
+      if (!running && get().watching) {
+        set({ watching: null });
+        if (inTauri && !localStorage.getItem("x2lobby-test")) void api.tailnetPeer("").catch(() => {});
+      }
       const m = get().match;
       if (running || !m) return;
       send({ type: "match_end", match: m.match });

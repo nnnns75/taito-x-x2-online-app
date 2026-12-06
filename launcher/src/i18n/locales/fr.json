@@ -17,7 +17,8 @@
     "tools": "Outils",
     "log": "Journal",
     "about": "À propos",
-    "online": "En ligne"
+    "online": "En ligne",
+    "replays": "Replays"
   },
   "jobs": {
     "build": "Compilation",
@@ -402,7 +403,14 @@
     "accept": "Accepter",
     "myPing": "Votre ping vers le lobby :",
     "rankOn": "{{rank}} · {{game}}",
-    "ping": "Ping :"
+    "ping": "Ping :",
+    "liveTitle_one": "{{count}} match en direct",
+    "liveTitle_other": "{{count}} matchs en direct",
+    "liveHint": "Regardez un match en cours : le jeu rattrape le direct (accéléré), puis suit le match avec 1 à 2 secondes de retard. Le match est enregistré dans vos replays.",
+    "versus": "contre",
+    "watch": "Regarder",
+    "watching": "Vous regardez",
+    "watchNoGame": "jeu absent ou pas encore compilé ici"
   },
   "direct": {
     "title": "Partie directe IP à IP (expérimental)",
@@ -440,6 +448,28 @@
     "publicIpShared": "Adresse partagée (CGNAT) : l'autre joueur ne pourra pas vous rejoindre directement ; utilisez plutôt le lobby (Tailscale) ou laissez-le héberger.",
     "publicIpNone": "Votre box n'a pas répondu (UPnP désactivé ?). Cherchez « mon ip » sur le web, ou utilisez le lobby.",
     "findIp": "Trouver",
-    "copy": "Copier"
+    "copy": "Copier",
+    "watch": "Regarder un match (spectateur)",
+    "watchHint": "Suivre le match d'un hôte sans jouer : entrez son adresse IP. Rien à ouvrir sur votre box.",
+    "watchAddress": "Regarder un match : IP de l'hôte",
+    "watchPort": "Port UDP de l'hôte",
+    "watchButton": "Regarder"
+  },
+  "replays": {
+    "title": "Replays des matchs en ligne",
+    "description": "Chaque match en ligne (lobby ou partie directe) est enregistré. Le replay rejoue la partie depuis le lancement du jeu ; il se ferme tout seul à la fin. Les replays sont gardés une semaine, puis effacés automatiquement.",
+    "folder": "Ouvrir le dossier",
+    "emptyTitle": "Aucun replay",
+    "emptyText": "Jouez un match en ligne : il apparaîtra ici avec la date, le jeu et les deux joueurs.",
+    "watch": "Regarder",
+    "delete": "Supprimer",
+    "deleteAsk": "Supprimer ce replay ?",
+    "lobby": "lobby",
+    "direct": "partie directe",
+    "you": "vous",
+    "unknown": "Inconnu",
+    "noRank": "sans rang",
+    "noGame": "Ce jeu n'est plus dans la bibliothèque",
+    "watched": "en spectateur"
   }
 }

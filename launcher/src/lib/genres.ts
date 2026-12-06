@@ -7,7 +7,14 @@ export type Genre = "fighting" | "shmup" | "other";
 /** a library section: a genre, the favourites or the games popular on the lobby */
 export type SectionKey = Genre | "favorites" | "popular";
 
-/** The library's sections (the Library page and the sidebar), empty ones left out, games kept in order.
+/** The name a game is sorted by: its title without a leading "The" (KOF at K). */
+const sortName = (g: GameEntry) => g.title.replace(/^the\s+/i, "");
+/** Games in alphabetical order (numbers in titles compared as numbers, accents and case ignored). */
+export function byTitle(games: GameEntry[]): GameEntry[] {
+  return [...games].sort((a, b) => sortName(a).localeCompare(sortName(b), undefined, { numeric: true, sensitivity: "base" }));
+}
+
+/** The library's sections (the Library page and the sidebar), empty ones left out, games in alphabetical order.
  *  "other": games the launcher doesn't recognise yet. */
 export function genreSections(games: GameEntry[]): { key: Genre; games: GameEntry[] }[] {
   const sections: { key: Genre; games: GameEntry[] }[] = [
@@ -15,5 +22,5 @@ export function genreSections(games: GameEntry[]): { key: Genre; games: GameEntr
     { key: "shmup", games: games.filter((g) => SHMUPS.has(g.id)) },
     { key: "other", games: games.filter((g) => !g.info && !SHMUPS.has(g.id)) },
   ];
-  return sections.filter((s) => s.games.length > 0);
+  return sections.filter((s) => s.games.length > 0).map((s) => ({ ...s, games: byTitle(s.games) }));
 }

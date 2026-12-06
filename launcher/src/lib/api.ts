@@ -1,4 +1,4 @@
-import type { AppStateData, DeviceList, GameMeta, GameSettings, ReleaseInfo } from "@/lib/types";
+import type { AppStateData, DeviceList, GameMeta, GameSettings, ReleaseInfo, Replay } from "@/lib/types";
 import { mockInvoke } from "@/lib/mockApi";
 
 /** In the app: the Rust commands (src-tauri/src/lib.rs). In a plain browser (npm run dev):
@@ -31,6 +31,12 @@ export const api = {
   launch: (id: string) => call<void>("launch", { id }),
   /** A lobby match: the game with the match's environment over its settings (nothing saved). */
   launchMatch: (id: string, env: Record<string, string>) => call<void>("launch_match", { id, env }),
+  /** Recorded online matches, newest first. */
+  listReplays: () => call<Replay[]>("list_replays"),
+  /** The replays' folder (made if missing). */
+  replaysFolder: () => call<string>("replays_folder"),
+  playReplay: (id: string) => call<void>("play_replay", { id }),
+  deleteReplay: (id: string) => call<void>("delete_replay", { id }),
   publicIp: () => call<{ ip: string; shared: boolean } | null>("public_ip"),
   /** x2-tailnet (the built-in Tailscale node): starting, running (with its address), error or missing. */
   tailnetStatus: () => call<{ state: "starting" | "running" | "error" | "missing"; ip?: string; error?: string }>("tailnet_status"),

@@ -11,7 +11,10 @@ export interface Profile {
 }
 export interface Player { pseudo: string; avatarHash: string | null; status: "online" | "match"; games: string[]; best: { game: string; rank: number } | null;
   /** round trip to the lobby server in ms, measured by the server (null: not measured yet) */
-  ping?: number | null }
+  ping?: number | null;
+  /** the host (player 1) of a match in progress: what a spectator needs (server with spectators) */
+  watch?: WatchInfo }
+export interface WatchInfo { match: string; game: string; opponent: string; ip: string; ranks: [number, number] }
 export interface RoundResult { rank: number; pts: number; wins: number; losses: number; delta: number; promoted: boolean; demoted: boolean }
 export interface MatchMsg {
   type: "match";

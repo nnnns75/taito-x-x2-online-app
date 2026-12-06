@@ -251,6 +251,9 @@ typedef void (*HostFn)(void *cpu);
 #define NP_RING 4096
 #define NP_CHK 120
 enum { NP_HELLO = 1, NP_INPUT = 2, NP_BYE = 3, NP_PROFILE = 4, NP_RESULT = 5 };
+/* spectateurs, comme x2-utf8fix.c : X2NET_MODE=watch X2NET_PEER=hôte[:port] */
+enum { NP_WATCH = 6, NP_SPEC_HEAD = 7, NP_SPEC_IN = 8, NP_SPEC_END = 9, NP_SPEC_WAIT = 10 };
+#define NP_SPECTATOR 3
 typedef struct __attribute__((packed)) {
     u32 magic;
     u8 type, side;
@@ -285,6 +288,21 @@ static HostFn np_tick;
 static const void **np_game_var;
 static int (*p_mutex_lock)(void *), (*p_mutex_unlock)(void *);
 static s64 qpf;
+/* Replays, même format que x2-utf8fix.c (un replay enregistré sous Windows se relit sous Linux et
+ * inversement) : X2_REPLAY_FILE=chemin enregistre la partie en ligne ; X2NET_MODE=replay la rejoue. */
+#define RP_MAGIC 0x50523258u
+#define RP_VER 1
+typedef struct { u32 magic, ver, np_ver, game, seed, cfg, delay, side, goketsuji, first, reserved[6]; } RpHead;
+typedef struct { u32 n, a, b; } RpRec;
+static int np_replay, rp_have, rp_end_left = -1;
+static int np_watch;          /* X2NET_MODE=watch : spectateur */
+static volatile int np_fast;  /* spectateur en rattrapage, replay accéléré : Sleep ne dort pas */
+static void wp_set(u64 speed);
+static HANDLE rp_out = (HANDLE)-1, rp_in = (HANDLE)-1;
+static RpRec rp_next;
+static HANDLE(WINAPI *pCreateFileW)(const u16 *, u32, u32, void *, u32, u32, HANDLE);
+static u32(WINAPI *pGetEnvironmentVariableW)(const u16 *, u16 *, u32);
+static void(WINAPI *pExitProcess)(u32);
 
 static void lock(void) { pAcquireSRWLockExclusive(&np_lock); }
 static void unlock(void) { pReleaseSRWLockExclusive(&np_lock); }
@@ -352,6 +370,8 @@ static void np_compare(u32 f) {
 static u16 bswap16(u16 v) { return (u16)(v >> 8 | v << 8); }
 static void rk_rx(const NpPkt *p);
 static void rk_frame(u64 n);
+static void sp_rx(const NpPkt *p, int len, const SockIn *src);
+static void sp_host_end(void);
 static u32 WINAPI np_rx(void *arg) {
     (void)arg;
     for (;;) {
@@ -359,6 +379,10 @@ static u32 WINAPI np_rx(void *arg) {
         SockIn src;
         int sl = sizeof src;
         int r = precvfrom(np_fd, &p, sizeof p, 0, &src, &sl);
+        if (r >= NP_HDR && p.magic == NP_MAGIC && (np_watch || p.side == NP_SPECTATOR)) {
+            if (p.ver == NP_VER) sp_rx(&p, r, &src);
+            continue;
+        }
         if (r < NP_HDR || p.magic != NP_MAGIC || p.side == np_side || p.side < 1 || p.side > 2) {
             if (r < 0) { u32 t0 = pGetTickCount(); while (pGetTickCount() - t0 < 5) __builtin_ia32_pause(); }
             continue;
@@ -408,6 +432,7 @@ static u32 WINAPI np_rx(void *arg) {
         } else if (p.type == NP_BYE && np_state == 1) {
             xlog("[x2-net] l'autre joueur a quitté : la partie continue hors ligne");
             np_state = 2;
+            if (np_side == 1) sp_host_end();
         }
         pWakeAllConditionVariable(&np_cond);
         unlock();
@@ -576,6 +601,34 @@ static void rk_check(void) {
     else { xlog("[x2-rang] désaccord sur le résultat : non compté"); rk_say(6000, "Désaccord sur le résultat : non compté", NULL, NULL, NULL); }
     rk_my_claim = rk_op_claim = 0;
 }
+/* replay : pseudos et rangs dans <replay>.joueurs (« côté rang pseudo », comme sous Linux) */
+static void rp_players(void) {
+    static const u16 name[] = {'X', '2', '_', 'R', 'E', 'P', 'L', 'A', 'Y', '_', 'F', 'I', 'L', 'E', 0};
+    static const u16 ext[] = {'.', 'j', 'o', 'u', 'e', 'u', 'r', 's', 0};
+    u16 path[1040];
+    if (rp_out == (HANDLE)-1 || !pGetEnvironmentVariableW) return;
+    u32 n = pGetEnvironmentVariableW(name, path, 1024);
+    if (!n || n >= 1024) return;
+    for (int i = 0; i < 9; i++) path[n + i] = ext[i]; /* avec le zéro final */
+    HANDLE f = pCreateFileW(path, 0x40000000, 1, NULL, 2, 0x80, NULL);
+    if (f == (HANDLE)-1) return;
+    char buf[160];
+    u64 k = 0;
+    const char *nm[2] = {rk_name, rk_op_name};
+    int side[2] = {np_side, 3 - np_side}, rank[2] = {rk_rank, rk_op_rank};
+    for (int j = 0; j < 2; j++) {
+        buf[k++] = (char)('0' + side[j]);
+        buf[k++] = ' ';
+        if (rank[j] >= 10) buf[k++] = (char)('0' + rank[j] / 10);
+        buf[k++] = (char)('0' + rank[j] % 10);
+        buf[k++] = ' ';
+        for (const char *c = nm[j]; *c && k < sizeof buf - 2; c++) buf[k++] = *c;
+        buf[k++] = '\n';
+    }
+    u32 w;
+    pWriteFile(f, buf, (u32)k, &w, NULL);
+    pCloseHandle(f);
+}
 static void rk_rx(const NpPkt *p) { /* np_rx, verrou pris */
     if (!rk_on) return;
     if (p->type == NP_PROFILE) {
@@ -587,7 +640,7 @@ static void rk_rx(const NpPkt *p) { /* np_rx, verrou pris */
         rk_hud_dirty = 1;
         if (p->first & 1) rk_peer_has_mine = 1;
         else rk_send_profile();
-        if (first) xlog("[x2-rang] adversaire : %s, rang %u", rk_op_name, p->a);
+        if (first) { xlog("[x2-rang] adversaire : %s, rang %u", rk_op_name, p->a); rp_players(); }
     } else if (p->type == NP_RESULT) {
         if ((int)p->a == rk_seq && p->b >= 1 && p->b <= 2) {
             if (!rk_op_claim) {
@@ -662,7 +715,7 @@ static void np_ident(void) {
     np_goketsuji = id && !scmp(id, "goketsuji");
     (void)nfuncs;
     np_game = (np_game ^ (np_goketsuji ? 20749u : 0u)) * 16777619u;
-    rk_init(id);
+    if (!np_replay && !np_watch) rk_init(id); /* replay, spectateur : rien à classer */
     if (np_goketsuji) np_config_hash();
     else xlog("[x2-net] jeu %s : hasard non synchronisé (prévu pour Gouketsuji), désynchronisation possible", id ? id : "?");
 }
@@ -672,7 +725,7 @@ static void np_open(void) { /* réseau : hors de DllMain */
     SockIn me;
     memset(&me, 0, sizeof me);
     me.family = 2;
-    me.port = bswap16((u16)np_port);
+    { char v[16]; me.port = bswap16((u16)(np_watch ? (env("X2NET_WATCH_PORT", v, sizeof v) ? satoi(v) : 0) : np_port)); } /* spectateur : port libre */
     if (np_fd == ~0ull || pbind(np_fd, &me, sizeof me)) {
         xlog("[x2-net] port UDP %u indisponible", np_port);
         np_state = 2;
@@ -703,11 +756,367 @@ static void np_open(void) { /* réseau : hors de DllMain */
             pfreeaddrinfo(res);
         } else xlog("[x2-net] adresse %s introuvable", host);
     }
-    if (np_side == 2 && !np_have_peer) { xlog("[x2-net] pour rejoindre, indiquez l'adresse de l'hôte (X2NET_PEER)"); np_state = 2; return; }
+    if (np_side >= 2 && !np_have_peer) { xlog("[x2-net] pour rejoindre ou regarder, indiquez l'adresse de l'hôte (X2NET_PEER)"); np_state = 2; return; }
     if (np_side == 1) np_seed = (u32)np_now() ^ (u32)(np_now() >> 32) ^ 0x5bd1e995u;
+}
+static HANDLE rp_open(int write) {
+    static const u16 name[] = {'X', '2', '_', 'R', 'E', 'P', 'L', 'A', 'Y', '_', 'F', 'I', 'L', 'E', 0};
+    u16 path[1024];
+    if (!pCreateFileW) {
+        *(void **)&pCreateFileW = K("CreateFileW");
+        *(void **)&pGetEnvironmentVariableW = K("GetEnvironmentVariableW");
+        *(void **)&pExitProcess = K("ExitProcess");
+    }
+    if (!pCreateFileW || !pGetEnvironmentVariableW) return (HANDLE)-1;
+    u32 n = pGetEnvironmentVariableW(name, path, 1024);
+    if (!n || n >= 1024) return (HANDLE)-1;
+    return write ? pCreateFileW(path, 0x40000000 /* GENERIC_WRITE */, 1, NULL, 2 /* CREATE_ALWAYS */, 0x80, NULL)
+                 : pCreateFileW(path, 0x80000000 /* GENERIC_READ */, 1, NULL, 3 /* OPEN_EXISTING */, 0x80, NULL);
+}
+static u32 np_hash_rng(void);
+static void rp_start_play(void) {
+    RpHead h;
+    u32 got = 0;
+    memset(&h, 0, sizeof h);
+    rp_in = rp_open(0);
+    if (rp_in == (HANDLE)-1 || !pReadFile(rp_in, &h, sizeof h, &got, NULL) || got != sizeof h || h.magic != RP_MAGIC) {
+        xlog("[x2-replay] fichier illisible (X2_REPLAY_FILE)");
+        np_state = 2;
+        return;
+    }
+    if (h.ver != RP_VER || h.np_ver != NP_VER || h.game != np_game) {
+        xlog("[x2-replay] ce replay vient d'un autre jeu ou d'une autre version (jeu %08x, ici %08x)", h.game, np_game);
+        np_state = 2;
+        return;
+    }
+    if (np_goketsuji && h.cfg != np_cfg) xlog("[x2-replay] réglages de boutons différents de l'enregistrement : la relecture peut diverger");
+    np_seed = h.seed;
+    np_delay = h.delay;
+    np_state = 1;
+    np_connected_at = np_now();
+    xlog("[x2-replay] lecture (graine %08x, délai %u, enregistré par J%u)", np_seed, np_delay, h.side);
+}
+static void rp_start_rec(void) {
+    rp_out = rp_open(1);
+    if (rp_out == (HANDLE)-1) return;
+    RpHead h;
+    memset(&h, 0, sizeof h);
+    h.magic = RP_MAGIC, h.ver = RP_VER, h.np_ver = NP_VER, h.game = np_game, h.seed = np_seed, h.cfg = np_cfg;
+    h.delay = np_delay, h.side = (u32)np_side, h.goketsuji = (u32)np_goketsuji;
+    u32 w;
+    pWriteFile(rp_out, &h, sizeof h, &w, NULL);
+    xlog("[x2-replay] enregistrement de la partie");
+}
+static void rp_write(u64 n, u32 a, u32 b) {
+    if (rp_out == (HANDLE)-1) return;
+    RpRec r = {(u32)n, a, b};
+    u32 w;
+    pWriteFile(rp_out, &r, sizeof r, &w, NULL);
+}
+static int rp_read(u64 n, u32 *a, u32 *b) {
+    for (;;) {
+        if (!rp_have) {
+            u32 got = 0;
+            if (!pReadFile(rp_in, &rp_next, sizeof rp_next, &got, NULL) || got != sizeof rp_next) return 0;
+            rp_have = 1;
+        }
+        if (rp_next.n < (u32)n) { rp_have = 0; continue; }
+        if (rp_next.n > (u32)n) { *a = *b = 0; return 1; }
+        *a = rp_next.a, *b = rp_next.b;
+        rp_have = 0;
+        return 1;
+    }
+}
+static void rp_step(u64 n) {
+    u32 a = 0, b = 0;
+    if (rp_end_left < 0 && !rp_read(n, &a, &b)) {
+        char v[16];
+        xlog("[x2-replay] fin du replay");
+        rp_end_left = env("X2_REPLAY_EXIT", v, sizeof v) && !satoi(v) ? 0 : 90;
+        if (!rp_end_left) { np_state = 2; return; }
+    }
+    if (rp_end_left > 0 && --rp_end_left == 0 && pExitProcess) pExitProcess(0);
+    /* au rythme d'une vraie partie (60 images/s), X2_REPLAY_SPEED=2 : deux fois plus vite */
+    static u64 t0, n0;
+    static u64 per;
+    if (!per) {
+        char v[16];
+        int k = env("X2_REPLAY_SPEED", v, sizeof v) ? satoi(v) : 1;
+        if (k > 4) k = 4; /* au plus x4 */
+        per = 16666667ull / (u64)(k > 0 ? k : 1);
+        if (k > 1) np_fast = 1, wp_set((u64)k);
+    }
+    u64 now = np_now();
+    if (!t0 || now > t0 + (n - n0) * per + 100000000ull) t0 = now, n0 = n;
+    u64 due = t0 + (n - n0) * per;
+    if (due > now + 1000000ull) pSleep((u32)((due - now) / 1000000ull));
+    jvs_write_state((u8)((a | b) >> 24), (u16)a, (u16)b, (a >> 16) & 1, (b >> 16) & 1);
+}
+
+/* ---- horloge du lecteur en accéléré (comme x2-utf8fix.c) : x2-player cale chaque image sur 1/60 s de
+ * x2_time_ns, remplacée par une horloge qui avance `speed` fois plus vite, sans jamais reculer ---- */
+static void *wp_lock;
+static u64 wp_real0, wp_fake0, wp_speed = 1;
+static u64 wp_now(void) {
+    pAcquireSRWLockExclusive(&wp_lock);
+    u64 r = np_now();
+    if (!wp_real0) wp_real0 = wp_fake0 = r;
+    u64 f = wp_fake0 + (r - wp_real0) * wp_speed;
+    pReleaseSRWLockExclusive(&wp_lock);
+    return f;
+}
+static void wp_set(u64 speed) {
+    if (speed == wp_speed) return;
+    pAcquireSRWLockExclusive(&wp_lock);
+    u64 r = np_now();
+    if (wp_real0) wp_fake0 += (r - wp_real0) * wp_speed;
+    else wp_fake0 = r;
+    wp_real0 = r;
+    wp_speed = speed;
+    pReleaseSRWLockExclusive(&wp_lock);
+}
+
+/* ---- spectateurs (comme x2-utf8fix.c) ---- */
+#define SP_MAX 8
+#define SP_PER 32
+#define SP_CAP (1u << 20) /* images gardées (~4 h 50) */
+static u32 *hist_ab; /* deux mots par image */
+static u64 hist_base, hist_len;
+static int hist_started, hist_ended;
+static struct { SockIn addr; u64 last_rx, sent; int on; } sp_list[SP_MAX];
+static int sp_max = -1;
+static u32 *sw_ab;
+static u8 *sw_got;
+static u64 sw_base, sw_avail, sw_latest, sw_last_req;
+static int sw_head, sw_ended, sw_waiting_said;
+static void *big(u64 n) { return pVirtualAlloc(NULL, n, 0x3000 /* MEM_COMMIT | MEM_RESERVE */, 4); }
+static void hist_add(u64 n, u32 a, u32 b) { /* verrou pris */
+    if (!hist_ab && !(hist_ab = big((u64)SP_CAP * 8))) return;
+    if (!hist_started) hist_base = n, hist_started = 1;
+    if (n < hist_base || n - hist_base >= SP_CAP) return;
+    u64 i = n - hist_base;
+    while (hist_len < i) hist_ab[2 * hist_len] = hist_ab[2 * hist_len + 1] = 0, hist_len++;
+    hist_ab[2 * i] = a, hist_ab[2 * i + 1] = b;
+    if (hist_len <= i) hist_len = i + 1;
+}
+static void sp_send(const SockIn *to, NpPkt *p, int n) {
+    if (np_fd == ~0ull) return;
+    p->magic = NP_MAGIC;
+    p->side = (u8)(np_watch ? NP_SPECTATOR : np_side);
+    p->ver = NP_VER;
+    psendto(np_fd, p, NP_HDR + n * 4, 0, to, sizeof *to);
+}
+static u64 sp_push(int k, u64 from, int packets) {
+    u64 end = hist_base + hist_len;
+    if (from < hist_base) from = hist_base;
+    for (int q = 0; q < packets && from < end; q++) {
+        NpPkt p;
+        memset(&p, 0, sizeof p);
+        p.type = NP_SPEC_IN;
+        u64 cnt = end - from > SP_PER ? SP_PER : end - from;
+        p.first = (u32)from;
+        p.n = (u8)(cnt * 2);
+        p.a = (u32)hist_base;
+        p.b = (u32)end;
+        p.c = (u32)hist_ended;
+        for (u64 i = 0; i < cnt; i++) p.in[2 * i] = hist_ab[2 * (from - hist_base + i)], p.in[2 * i + 1] = hist_ab[2 * (from - hist_base + i) + 1];
+        sp_send(&sp_list[k].addr, &p, (int)(cnt * 2));
+        from += cnt;
+    }
+    return from;
+}
+static void sp_head_to(const SockIn *to) {
+    NpPkt p;
+    memset(&p, 0, sizeof p);
+    if (np_state == 0 || !hist_started) {
+        p.type = NP_SPEC_WAIT;
+        p.a = np_game;
+    } else {
+        p.type = NP_SPEC_HEAD;
+        p.a = np_game, p.b = np_seed, p.c = np_delay, p.d = np_cfg;
+        p.first = (u32)hist_base;
+        p.in[0] = (u32)(hist_base + hist_len);
+        p.in[1] = (u32)np_goketsuji;
+        p.n = 2;
+    }
+    sp_send(to, &p, p.n);
+}
+static void sp_host_frame(void) {
+    u64 now = np_now();
+    for (int k = 0; k < SP_MAX; k++) {
+        if (!sp_list[k].on) continue;
+        if (now - sp_list[k].last_rx > 10000000000ull) { sp_list[k].on = 0; xlog("[x2-spect] un spectateur est parti"); continue; }
+        if (sp_list[k].sent < hist_base + hist_len) sp_list[k].sent = sp_push(k, sp_list[k].sent, 2);
+    }
+}
+static void sp_host_end(void) {
+    hist_ended = 1;
+    for (int k = 0; k < SP_MAX; k++)
+        if (sp_list[k].on) {
+            NpPkt p;
+            memset(&p, 0, sizeof p);
+            p.type = NP_SPEC_END;
+            p.b = (u32)(hist_base + hist_len);
+            for (int i = 0; i < 3; i++) sp_send(&sp_list[k].addr, &p, 0);
+        }
+}
+static void sw_store(u64 f, u32 a, u32 b) {
+    if (!sw_ab && (!(sw_ab = big((u64)SP_CAP * 8)) || !(sw_got = big(SP_CAP)))) return;
+    if (f < sw_base || f - sw_base >= SP_CAP) return;
+    u64 i = f - sw_base;
+    sw_ab[2 * i] = a, sw_ab[2 * i + 1] = b, sw_got[i] = 1;
+    while (sw_avail - sw_base < SP_CAP && sw_got[sw_avail - sw_base]) sw_avail++;
+}
+static void sw_request(void) {
+    NpPkt p;
+    memset(&p, 0, sizeof p);
+    p.type = NP_WATCH;
+    p.a = np_game;
+    p.b = (u32)sw_avail;
+    p.c = (u32)sw_head;
+    sp_send(&np_peer, &p, 0);
+    sw_last_req = np_now();
+}
+static void sp_rx(const NpPkt *p, int len, const SockIn *src) {
+    lock();
+    if (!np_watch) { /* hôte : demande d'un spectateur */
+        if (p->type != NP_WATCH || np_side != 1 || p->a != np_game) goto out;
+        if (sp_max < 0) { char v[16]; sp_max = env("X2NET_SPECTATORS", v, sizeof v) ? satoi(v) : SP_MAX; }
+        if (sp_max > SP_MAX) sp_max = SP_MAX;
+        int k = -1, free_k = -1, count = 0;
+        for (int i = 0; i < SP_MAX; i++) {
+            if (!sp_list[i].on) { if (free_k < 0) free_k = i; continue; }
+            count++;
+            if (sp_list[i].addr.addr == src->addr && sp_list[i].addr.port == src->port) k = i;
+        }
+        if (k < 0) {
+            if (count >= sp_max || free_k < 0) goto out;
+            k = free_k;
+            sp_list[k].on = 1;
+            sp_list[k].addr = *src;
+            sp_list[k].sent = 0;
+            xlog("[x2-spect] nouveau spectateur %u.%u.%u.%u:%u (%d/%d)", src->addr & 255, src->addr >> 8 & 255, src->addr >> 16 & 255, src->addr >> 24,
+                 bswap16(src->port), count + 1, sp_max);
+        }
+        sp_list[k].last_rx = np_now();
+        if (!p->c || np_state == 0 || !hist_started) sp_head_to(src);
+        if (hist_started) {
+            u64 need = p->b;
+            if (need < sp_list[k].sent || sp_list[k].sent == 0) sp_list[k].sent = sp_push(k, need, 8);
+            else if (sp_list[k].sent < hist_base + hist_len) sp_list[k].sent = sp_push(k, sp_list[k].sent, 8);
+            if (hist_ended && need >= hist_base + hist_len) {
+                NpPkt e;
+                memset(&e, 0, sizeof e);
+                e.type = NP_SPEC_END;
+                e.b = (u32)(hist_base + hist_len);
+                sp_send(src, &e, 0);
+            }
+        }
+        goto out;
+    }
+    if (src->addr != np_peer.addr || src->port != np_peer.port || p->side != 1) goto out;
+    np_last_rx = np_now();
+    if (p->type == NP_SPEC_WAIT) {
+        if (!sw_waiting_said++) xlog("[x2-spect] l'hôte attend encore son adversaire...");
+        if (p->a != np_game) { xlog("[x2-spect] l'hôte lance un autre jeu ou une autre version"); np_state = 2; }
+    } else if (p->type == NP_SPEC_HEAD && !sw_head) {
+        if (p->a != np_game) {
+            xlog("[x2-spect] l'hôte lance un autre jeu ou une autre version");
+            np_state = 2;
+        } else {
+            np_seed = p->b, np_delay = p->c;
+            if (np_goketsuji && p->d != np_cfg) xlog("[x2-spect] réglages de boutons différents de ceux de l'hôte : l'image peut diverger");
+            sw_base = sw_avail = p->first;
+            sw_latest = len >= NP_HDR + 4 ? p->in[0] : p->first;
+            sw_head = 1;
+        }
+    } else if (p->type == NP_SPEC_IN && sw_head) {
+        u32 cnt = p->n / 2;
+        for (u32 i = 0; i < cnt && i < 32; i++) sw_store((u64)p->first + i, p->in[2 * i], p->in[2 * i + 1]);
+        if (p->b > sw_latest) sw_latest = p->b;
+        if (p->c) sw_ended = 1;
+    } else if (p->type == NP_SPEC_END) {
+        sw_ended = 1;
+        if (p->b > sw_latest) sw_latest = p->b;
+    } else if (p->type == NP_BYE) {
+        sw_ended = 1;
+    }
+    pWakeAllConditionVariable(&np_cond);
+out:
+    unlock();
+}
+static void sw_connect(void) {
+    np_open();
+    if (np_state == 2) return;
+    if (!pCreateThread(NULL, 0, np_rx, NULL, 0, NULL)) { np_state = 2; return; }
+    xlog("[x2-spect] spectateur, en attente du match...");
+    u64 t0 = np_now();
+    np_last_rx = 0;
+    lock();
+    while (!sw_head && np_state == 0) {
+        sw_request();
+        pSleepConditionVariableSRW(&np_cond, &np_lock, 200, 0);
+        u64 now = np_now();
+        if (!np_last_rx && now - t0 > 20000000000ull) { xlog("[x2-spect] l'hôte ne répond pas (pas de match, ou version sans spectateurs)"); np_state = 2; }
+        else if (now - t0 > 600000000000ull) { xlog("[x2-spect] pas de match au bout de 10 min"); np_state = 2; }
+    }
+    if (np_state == 0) {
+        np_state = 1;
+        np_connected_at = np_last_rx = np_now();
+        xlog("[x2-spect] match trouvé : graine %08x, délai %u, direct à l'image %u", np_seed, np_delay, (u32)sw_latest);
+        rp_start_rec();
+    }
+    unlock();
+}
+static void sw_step(u64 n) {
+    u32 a = 0, b = 0;
+    lock();
+    u64 last = np_now();
+    while (n >= sw_base && n >= sw_avail && !(sw_ended && sw_avail >= sw_latest) && np_state == 1) {
+        if (last - sw_last_req > 50000000ull) sw_request();
+        pSleepConditionVariableSRW(&np_cond, &np_lock, 5, 0);
+        u64 t = np_now();
+        __atomic_fetch_sub(np_off, (s64)(t - last), __ATOMIC_RELAXED);
+        last = t;
+        if (t - np_last_rx > 15000000000ull) { xlog("[x2-spect] plus de nouvelles de l'hôte depuis 15 s"); sw_ended = 1; break; }
+    }
+    int over = n >= sw_base && n >= sw_avail;
+    if (!over && n >= sw_base) a = sw_ab[2 * (n - sw_base)], b = sw_ab[2 * (n - sw_base) + 1];
+    u64 lag = sw_latest > n ? sw_latest - n : 0;
+    if (np_now() - sw_last_req > 250000000ull) sw_request();
+    unlock();
+    if (over) {
+        static int left = -1;
+        if (left < 0) {
+            char v[16];
+            xlog("[x2-spect] fin du match (image %u)", (u32)n);
+            left = env("X2_REPLAY_EXIT", v, sizeof v) && !satoi(v) ? 0 : 90;
+            if (!left) { np_state = 2; return; }
+        }
+        if (--left <= 0 && pExitProcess) pExitProcess(0);
+        jvs_write_state(0, 0, 0, 0, 0);
+        return;
+    }
+    /* accéléré (x4) au-delà de 1,7 s de retard, puis 60 images/s (5 % moins vite sous 1 s de retard) */
+    np_fast = lag > 100;
+    wp_set(lag > 100 ? 4 : 1);
+    static u64 t0, n0, per0;
+    if (lag > 100) {
+        t0 = 0;
+    } else {
+        u64 per = lag < 60 ? 17500000ull : 16666667ull;
+        u64 now = np_now();
+        if (!t0 || per != per0 || now > t0 + (n - n0) * per + 100000000ull) t0 = now, n0 = n, per0 = per;
+        u64 due = t0 + (n - n0) * per;
+        if (due > now + 1000000ull) pSleep((u32)((due - now) / 1000000ull));
+    }
+    rp_write(n, a, b);
+    jvs_write_state((u8)((a | b) >> 24), (u16)a, (u16)b, (a >> 16) & 1, (b >> 16) & 1);
 }
 static void np_connect(void) {
     np_ident();
+    if (np_replay) { rp_start_play(); return; }
+    if (np_watch) { sw_connect(); return; }
     np_open();
     if (np_state == 2) return;
     if (!pCreateThread(NULL, 0, np_rx, NULL, 0, NULL)) { np_state = 2; return; }
@@ -728,6 +1137,7 @@ static void np_connect(void) {
     np_state = 1;
     np_connected_at = np_last_rx = np_now();
     xlog("[x2-net] connecté ! délai %u images, graine %08x", np_delay, np_seed);
+    rp_start_rec();
     unlock();
 }
 static void np_once(void) {
@@ -744,6 +1154,8 @@ static u32 np_hash_rng(void) {
 static void np_step(u64 n) {
     np_once();
     if (np_state != 1) return;
+    if (np_replay) { rp_step(n); return; }
+    if (np_watch) { sw_step(n); return; }
     lock();
     while (np_lnext <= n + np_delay) {
         np_local[np_lnext % NP_RING] = np_lnext < np_delay ? 0 : np_local_now;
@@ -767,12 +1179,20 @@ static void np_step(u64 n) {
         if (t - np_last_rx > 15000000000ull) {
             xlog("[x2-net] plus de nouvelles de l'autre console depuis 15 s : partie hors ligne");
             np_state = 2;
+            if (np_side == 1) sp_host_end();
         }
     }
     if (np_state != 1) { unlock(); return; }
     u32 l = np_local[n % NP_RING], r = np_remote[n % NP_RING];
     unlock();
     u32 a = np_side == 1 ? l : r, b = np_side == 1 ? r : l;
+    rp_write(n, a, b);
+    if (np_side == 1) {
+        lock();
+        hist_add(n, a, b);
+        sp_host_frame();
+        unlock();
+    }
     jvs_write_state((u8)((a | b) >> 24), (u16)a, (u16)b, (a >> 16) & 1, (b >> 16) & 1);
 }
 /* Horloge du jeu en ligne, identique à la version Linux : chaque lecture du fil principal avance
@@ -791,7 +1211,7 @@ static u64 np_det_ns(void) {
 static void np_sleep(void *cpu) { /* remplace Sleep */
     u32 ms = rd32(((CpuHead *)cpu)->esp + 4);
     if (dg_is_main()) __atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED);
-    if (!ms) pSwitchToThread();
+    if (!ms || np_fast) pSwitchToThread();
     else pSleep(ms);
 }
 static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
@@ -832,8 +1252,10 @@ static void np_time_get(void *cpu) { /* timeGetTime : graine commune aux amorça
 static void hook_netplay(void) {
     char mode[32], v[256];
     if (!env("X2NET_MODE", mode, sizeof mode) || !scmp(mode, "off") || !scmp(mode, "0")) return;
-    np_side = !scmp(mode, "host") || !scmp(mode, "1") ? 1 : !scmp(mode, "join") || !scmp(mode, "2") ? 2 : 0;
-    if (!np_side) { xlog("[x2-net] X2NET_MODE=%s inconnu (host ou join)", mode); return; }
+    np_replay = !scmp(mode, "replay");
+    np_watch = !scmp(mode, "watch");
+    np_side = np_watch ? NP_SPECTATOR : np_replay || !scmp(mode, "host") || !scmp(mode, "1") ? 1 : !scmp(mode, "join") || !scmp(mode, "2") ? 2 : 0;
+    if (!np_side) { xlog("[x2-net] X2NET_MODE=%s inconnu (host, join, watch ou replay)", mode); return; }
     exe = pGetModuleHandleA(NULL);
     const char *names[] = {"jvs_set_inputs", "sys_switches", "player_switches", "coins", "coin_prev.0", "coin_prev.1",
                            "jvs_lock", "x2_guest_clock_frame", "guest_offset", "last_present_guest", "frames_presented",
@@ -850,14 +1272,15 @@ static void hook_netplay(void) {
     if (env("X2NET_DELAY", v, sizeof v) && v[0] >= '0' && v[0] <= '9' && satoi(v) <= 15) np_delay = (u32)satoi(v), np_delay_set = 1;
     if (env("X2NET_PORT", v, sizeof v) && satoi(v) > 0) np_port = (u32)satoi(v);
     env("X2NET_PEER", np_peer_str, sizeof np_peer_str);
-    if (np_side == 2 && !np_peer_str[0]) { xlog("[x2-net] pour rejoindre, indiquez l'adresse de l'hôte (X2NET_PEER)"); return; }
+    if (np_side >= 2 && !np_peer_str[0] && !np_replay) { xlog("[x2-net] pour rejoindre ou regarder, indiquez l'adresse de l'hôte (X2NET_PEER)"); return; }
     if (!jump_to(a[0], (void *)np_jvs_set) || !jump_to(a[7], (void *)np_clock_frame) || !jump_to(a[12], (void *)np_time_get) ||
         !jump_to(a[16], (void *)np_det_ns) || !jump_to(a[17], (void *)np_sleep)) {
         xlog("[x2-net] installation impossible");
         return;
     }
     net_on = 1;
-    xlog("[x2-net] netplay (Windows) : %s, port UDP %u, délai %u", np_side == 1 ? "hôte" : "invité", np_port, np_delay);
+    if ((np_replay || np_watch) && jump_to(a[11], (void *)wp_now)) np_time = wp_now; /* accéléré possible */
+    xlog("[x2-net] netplay (Windows) : %s, port UDP %u, délai %u", np_watch ? "spectateur" : np_replay ? "replay" : np_side == 1 ? "hôte" : "invité", np_port, np_delay);
 }
 
 

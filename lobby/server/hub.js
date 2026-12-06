@@ -11,9 +11,19 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
 
   const send = (s, o) => { if (s) s.conn.send(o); };
   const status = (s) => (s.match ? 'match' : 'online');
+  // l'hôte (joueur 1) d'un match en cours annonce de quoi le regarder (mode spectateur) : le jeu,
+  // l'adversaire, les rangs et son adresse Tailscale (les joueurs se l'échangent déjà en match)
+  const watchInfo = (s) => {
+    const mt = s.match ? matches.get(s.match) : null;
+    if (!mt || mt.p1 !== s.pseudo || !s.ip) return undefined;
+    return { match: mt.id, game: mt.game, opponent: mt.p2, ip: s.ip,
+      ranks: [store.stat(mt.p1, mt.game).rank, store.stat(mt.p2, mt.game).rank] };
+  };
   const players = () => [...sessions.values()].map((s) => {
     const p = store.profile(s.pseudo);
-    return { pseudo: s.pseudo, avatarHash: p.avatarHash, status: status(s), games: s.games, best: p.best };
+    const watch = watchInfo(s);
+    return { pseudo: s.pseudo, avatarHash: p.avatarHash, status: status(s), games: s.games, best: p.best, ping: s.ping ?? null,
+      ...(watch ? { watch } : {}) };
   });
   const broadcast = (o, except) => { for (const s of sessions.values()) if (s !== except) send(s, o); };
   const sendPlayers = () => broadcast({ type: 'players', players: players() });
@@ -32,7 +42,7 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
 
   function welcome(conn, pseudo, token) {
     const old = sessions.get(pseudo);
-    const s = { conn, pseudo, token, games: [], ip: '', match: null };
+    const s = { conn, pseudo, token, games: [], ip: '', match: null, ping: conn.ping ?? null };
     if (old) { // même compte ailleurs : l'ancienne connexion est remplacée
       if (old.match) endMatch(old.match);
       dropPending(pseudo);
@@ -78,12 +88,24 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
     sendPlayers();
   }
 
+  // ping (ms) de chaque connexion, mesuré par server.js ; la liste n'est renvoyée que si un ping a
+  // changé de plus de 10 ms (ou est apparu), au plus une fois par appel de pings()
+  function pings() {
+    let changed = false;
+    for (const s of sessions.values()) {
+      const p = s.conn.ping ?? null;
+      if (p !== s.ping && (s.ping == null || p == null || Math.abs(p - s.ping) > 10)) { s.ping = p; changed = true; }
+    }
+    if (changed) sendPlayers();
+  }
+
   function connect(conn) {
     let s = null;
     const err = (message) => conn.send({ type: 'error', message });
     return {
       message(m) {
         if (!m || typeof m.type !== 'string') return;
+        if (m.type === 'ping') return conn.send({ type: 'pong', t: typeof m.t === 'number' ? m.t : 0 });
         if (!s || s.replaced) {
           s = null;
           if (m.type === 'register' || m.type === 'login') {
@@ -173,7 +195,7 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
     };
   }
 
-  return { connect, online: () => sessions.size };
+  return { connect, pings, online: () => sessions.size };
 }
 
 module.exports = { createHub };

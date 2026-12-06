@@ -17,7 +17,8 @@
     "tools": "빌드 도구",
     "log": "로그",
     "about": "정보",
-    "online": "Online"
+    "online": "Online",
+    "replays": "Replays"
   },
   "jobs": {
     "build": "빌드",
@@ -398,7 +399,14 @@
     "accept": "Accept",
     "myPing": "로비 핑:",
     "rankOn": "{{rank}} · {{game}}",
-    "ping": "핑:"
+    "ping": "핑:",
+    "liveTitle_one": "{{count}} live match",
+    "liveTitle_other": "{{count}} live matches",
+    "liveHint": "Watch a match in progress: the game catches up (fast-forward), then follows the match 1 to 2 seconds behind. The match is saved in your replays.",
+    "versus": "vs",
+    "watch": "Watch",
+    "watching": "Watching",
+    "watchNoGame": "game missing or not compiled here yet"
   },
   "direct": {
     "title": "Direct IP match (experimental)",
@@ -436,6 +444,28 @@
     "publicIpShared": "Shared address (CGNAT): the other player cannot join you directly; use the lobby (Tailscale) instead, or let them host.",
     "publicIpNone": "Your router did not answer (UPnP off?). Search \"what is my ip\" on the web, or use the lobby.",
     "findIp": "Find",
-    "copy": "Copy"
+    "copy": "Copy",
+    "watch": "Watch a match (spectator)",
+    "watchHint": "Follow a host's match without playing: enter their IP address. Nothing to open on your router.",
+    "watchAddress": "Watch a match: host's IP",
+    "watchPort": "Host's UDP port",
+    "watchButton": "Watch"
+  },
+  "replays": {
+    "title": "Online match replays",
+    "description": "Every online match (lobby or direct) is recorded. A replay plays the match back from the game's start and closes by itself at the end. Replays are kept for one week, then deleted automatically.",
+    "folder": "Open folder",
+    "emptyTitle": "No replays",
+    "emptyText": "Play an online match: it will show up here with the date, the game and both players.",
+    "watch": "Watch",
+    "delete": "Delete",
+    "deleteAsk": "Delete this replay?",
+    "lobby": "lobby",
+    "direct": "direct match",
+    "you": "you",
+    "unknown": "Unknown",
+    "noRank": "unranked",
+    "noGame": "This game is no longer in the library",
+    "watched": "as spectator"
   }
 }

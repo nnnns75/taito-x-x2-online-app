@@ -1,4 +1,4 @@
-import type { AppStateData, GameInfo, GameSettings } from "@/lib/types";
+import type { AppStateData, GameInfo, GameSettings, Replay } from "@/lib/types";
 
 /** Browser preview only: a library with a few games in different states. */
 type Layouts = GameInfo["layouts"];
@@ -61,10 +61,23 @@ const state: AppStateData = {
   tools_size: 342000000,
 };
 
+let replays: Replay[] = [
+  { id: "2026-12-06_20-14-03_goketsuji", time: 1796588043, game: "goketsuji", title: "Gouketsuji Ichizoku Matsuri Senzo Kuyou", mode: "lobby", side: 1, file: "/r/a.x2rp", seconds: 754,
+    players: [{ side: 1, pseudo: "Nico", rank: 14 }, { side: 2, pseudo: "Ryuji", rank: 7 }] },
+  { id: "2026-12-05_22-40-51_kof13", time: 1796510451, game: "kof13", title: "The King of Fighters XIII", mode: "direct", side: 2, file: "/r/b.x2rp", seconds: 1312,
+    players: [{ side: 1, pseudo: null, rank: null }, { side: 2, pseudo: "Nico", rank: 3 }] },
+  { id: "2026-12-05_21-02-10_goketsuji", time: 1796504530, game: "goketsuji", title: "Gouketsuji Ichizoku Matsuri Senzo Kuyou", mode: "watch", side: 0, file: "/r/c.x2rp", seconds: 402,
+    players: [{ side: 1, pseudo: "Ken", rank: 9 }, { side: 2, pseudo: "Ryuji", rank: 7 }] },
+];
+
 export async function mockInvoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   if (cmd === "load_state") return structuredClone(state);
   if (cmd === "game_meta") return null;
   if (cmd === "public_ip") return null;
+  if (cmd === "list_replays")
+    return replays;
+  if (cmd === "replays_folder") return "~/Library/Application Support/io.github.typex2-recomp.launcher/replays";
+  if (cmd === "delete_replay") replays = replays.filter((r) => r.id !== args?.id);
   if (cmd === "game_art") return null; // the preview has no art: cards show their plain background
   if (cmd === "save_language") state.language = args?.language as string;
   if (cmd === "allow_all_files" && state.android) state.android.all_files = true;

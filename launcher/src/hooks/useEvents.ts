@@ -36,6 +36,7 @@ export function useEvents() {
       }),
       listen<{ running: string | null; code?: number | null }>("game-state", (e) => {
         qc.invalidateQueries({ queryKey: ["state"] });
+        if (!e.running) qc.invalidateQueries({ queryKey: ["replays"] }); // a match just recorded
         useLobby.getState().onGameState(e.running);
         if (!e.running && e.code) toast.error(t("jobs.gameStopped", { code: e.code }));
       }),

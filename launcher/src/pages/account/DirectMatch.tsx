@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Cable, Copy, Globe, Play, Trash2, UserPlus } from "lucide-react";
+import { Cable, Copy, Eye, Globe, Play, Trash2, UserPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Row, Section, SwitchRow } from "@/components/common";
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui";
@@ -11,7 +11,7 @@ import { useFriends, useLobby } from "@/stores";
 const KEY = "x2.direct";
 /** the friend list's "none" (a value no name has) */
 const NONE = "\u0000none";
-type Saved = { mode: "host" | "join"; ip: string; port: string; delay: string; game: string; friend?: string; upnp?: boolean };
+type Saved = { mode: "host" | "join" | "watch"; ip: string; port: string; delay: string; game: string; friend?: string; upnp?: boolean };
 const load = (): Saved => {
   try {
     return { mode: "host", ip: "", port: "7200", delay: "2", game: "", ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -22,7 +22,8 @@ const load = (): Saved => {
 
 /** Experimental: a match straight between two machines, without the lobby server (it is down, or
  *  friends would rather play among themselves). One hosts (player 1, UDP port open), the other joins
- *  with the host's address; x2-player's netplay (X2NET_*) does the rest. No rank is counted. */
+ *  with the host's address; x2-player's netplay (X2NET_*) does the rest. No rank is counted. A third
+ *  machine can watch the host's match (spectator, X2NET_MODE=watch) with the same address. */
 export function DirectMatch() {
   const { t } = useTranslation();
   const { data } = useAppState();
@@ -60,16 +61,30 @@ export function DirectMatch() {
     setError(null);
     setBusy(true);
     const host = s.ip.trim();
+    // "ip:port" as typed; an IPv6 address in brackets; else the port above
+    const peer = /^[^:]+:\d+$/.test(host) || host.startsWith("[") ? host : host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
+    const title = games.find((g) => g.id === game)?.title ?? game; // for the replay's description
+    if (s.mode === "watch") {
+      // a spectator only receives (from its own free port): no port to open, no delay
+      try {
+        await api.launchMatch(game, { X2NET_MODE: "watch", X2NET_PEER: peer, X2NET_NAME: pseudo ?? "Player", X2RP_TITLE: title, ...(friend ? { X2RP_P1_NAME: friend.name } : {}) });
+      } catch (e) {
+        setError(errorText(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const env: Record<string, string> = {
       X2NET_MODE: s.mode,
       X2NET_PORT: port,
       X2NET_DELAY: /^\d{1,2}$/.test(s.delay) ? s.delay : "2",
       X2NET_NAME: pseudo ?? "Player",
+      X2RP_TITLE: title,
     };
     // the launcher opens the port on the router (UPnP / NAT-PMP) for the match
     if (s.upnp !== false) env.X2NET_UPNP = "1";
-    // "ip:port" as typed; an IPv6 address in brackets; else the port above
-    if (s.mode === "join") env.X2NET_PEER = /^[^:]+:\d+$/.test(host) || host.startsWith("[") ? host : host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
+    if (s.mode === "join") env.X2NET_PEER = peer;
     try {
       await api.launchMatch(game, env);
     } catch (e) {
@@ -82,6 +97,7 @@ export function DirectMatch() {
   const modes = [
     { value: "host", label: t("direct.host") },
     { value: "join", label: t("direct.join") },
+    { value: "watch", label: t("direct.watch") },
   ];
   return (
     <Section title={t("direct.title")} description={t("direct.description")}>
@@ -140,13 +156,13 @@ export function DirectMatch() {
               </div>
             </Row>
           )}
-          <Row title={t("direct.side")} description={s.mode === "host" ? t("direct.hostHint", { port }) : t("direct.joinHint")}>
-            <Select value={s.mode} items={modes} onValueChange={(v) => v !== null && set({ mode: v as "host" | "join" })}>
+          <Row title={t("direct.side")} description={s.mode === "host" ? t("direct.hostHint", { port }) : s.mode === "watch" ? t("direct.watchHint") : t("direct.joinHint")}>
+            <Select value={s.mode} items={modes} onValueChange={(v) => v !== null && set({ mode: v as Saved["mode"] })}>
               <SelectTrigger size="sm" className="min-w-44 bg-secondary"><SelectValue /></SelectTrigger>
               <SelectContent>{modes.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
             </Select>
           </Row>
-          <SwitchRow title={t("direct.upnp")} description={t("direct.upnpHint")} checked={s.upnp !== false} onChange={(v) => set({ upnp: v })} />
+          {s.mode !== "watch" && <SwitchRow title={t("direct.upnp")} description={t("direct.upnpHint")} checked={s.upnp !== false} onChange={(v) => set({ upnp: v })} />}
           {s.mode === "host" && (
             <Row
               title={t("direct.publicIp")}
@@ -169,8 +185,8 @@ export function DirectMatch() {
               </div>
             </Row>
           )}
-          {s.mode === "join" && (
-            <Row title={t("direct.address")}>
+          {s.mode !== "host" && (
+            <Row title={s.mode === "watch" ? t("direct.watchAddress") : t("direct.address")}>
               <Input
                 className="w-56"
                 placeholder="192.168.1.20"
@@ -182,15 +198,17 @@ export function DirectMatch() {
               />
             </Row>
           )}
-          <Row title={t("direct.port")} description={t("direct.delayHint")}>
+          <Row title={s.mode === "watch" ? t("direct.watchPort") : t("direct.port")} description={s.mode === "watch" ? undefined : t("direct.delayHint")}>
             <div className="flex items-center gap-2">
               <Input className="w-24" inputMode="numeric" value={s.port} onChange={(e) => set({ port: e.target.value })} aria-label={t("direct.port")} />
-              <Input className="w-16" inputMode="numeric" value={s.delay} onChange={(e) => set({ delay: e.target.value })} aria-label={t("direct.delay")} title={t("direct.delay")} />
+              {s.mode !== "watch" && (
+                <Input className="w-16" inputMode="numeric" value={s.delay} onChange={(e) => set({ delay: e.target.value })} aria-label={t("direct.delay")} title={t("direct.delay")} />
+              )}
             </div>
           </Row>
           <Row title={<span className="inline-flex items-center gap-2"><Cable className="size-4" />{t("direct.start")}</span>} description={error ?? undefined}>
             <Button disabled={!ready || busy} onClick={() => void start()}>
-              <Play /> {s.mode === "host" ? t("direct.hostButton") : t("direct.joinButton")}
+              {s.mode === "watch" ? <Eye /> : <Play />} {s.mode === "host" ? t("direct.hostButton") : s.mode === "watch" ? t("direct.watchButton") : t("direct.joinButton")}
             </Button>
           </Row>
         </div>

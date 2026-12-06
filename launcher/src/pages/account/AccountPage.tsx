@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { PageHeader, Section } from "@/components/common";
-import { PlayersPanel } from "@/components/lobby";
+import { LiveMatches, PlayersPanel } from "@/components/lobby";
 import { Button } from "@/components/ui";
 import { DirectMatch } from "@/pages/account/DirectMatch";
 import { LoginForm } from "@/pages/account/LoginForm";
@@ -37,6 +37,7 @@ export function AccountPage() {
           ) : undefined
         }
       />
+      {me && !other && <LiveMatches />}
       {me && !other && <PlayersPanel />}
       <div>
         <div className="min-w-0">

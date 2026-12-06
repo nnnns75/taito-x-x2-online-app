@@ -7,6 +7,20 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.1 - 2026-12-06 (nnnns75)
+
+- **Mode spectateur** : page En ligne > « Matchs en direct » > Regarder (jusqu'à 8 spectateurs par
+  match), ou « Regarder un match » avec l'IP de l'hôte en partie directe. Le spectateur rattrape le
+  direct en accéléré puis suit avec 1 à 2 s de retard. L'hôte doit avoir la 0.9.1.
+- **Replays** : chaque match en ligne est enregistré ; onglet « Replays » (date, heure, jeu, joueurs
+  et rangs), bouton Regarder. Gardés une semaine. Les deux joueurs doivent avoir la 0.9.1.
+- **Chaos Breaker** : la musique marche (DirectMusic émulé, TinySoundFont, banque GeneralUser GS).
+- **Steam Deck** : le bouton ≡ (Start) marche dans tous les jeux (le correctif x2-utf8fix.so est
+  ajouté à chaque jeu par le launcher).
+- Bibliothèque triée par ordre alphabétique.
+- Liens et dossiers : s'ouvrent de nouveau depuis l'AppImage (navigateur flatpak du Deck).
+- Compatible en ligne avec la 0.9 (mêmes échanges réseau pour jouer).
+
 ## 0.9.0 - 2026-12-06 (nnnns75)
 
 - Jeux devenus jouables : Raiden III (écran noir corrigé), Raiden IV (démarrage, vidéo d'intro,

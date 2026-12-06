@@ -11,6 +11,7 @@ pub mod games;
 pub mod kit;
 pub mod native;
 pub mod portmap;
+pub mod replays;
 pub mod meta;
 pub mod recomp;
 pub mod tailnet;
@@ -414,7 +415,7 @@ fn launch(app: AppHandle, state: State<AppState>, id: String) -> Result<()> {
 /// Un match du lobby : le jeu lancé avec l'environnement du match par-dessus ses réglages (rien n'est
 /// enregistré).
 #[tauri::command]
-fn launch_match(app: AppHandle, state: State<AppState>, id: String, env: std::collections::HashMap<String, String>) -> Result<()> {
+fn launch_match(app: AppHandle, state: State<AppState>, id: String, mut env: std::collections::HashMap<String, String>) -> Result<()> {
     let config = state.config()?;
     let entry = config.game(&id).ok_or("This game is not in the library.")?.clone();
     #[cfg(target_os = "android")]
@@ -426,6 +427,8 @@ fn launch_match(app: AppHandle, state: State<AppState>, id: String, env: std::co
     {
         let upnp = env.get("X2NET_UPNP").map(String::as_str) == Some("1");
         let port = env.get("X2NET_PORT").and_then(|p| p.parse::<u16>().ok()).unwrap_or(7200);
+        // the match is recorded (the netplay library writes the buttons, this the description)
+        replays::prepare(&state.data, &id, &mut env);
         launch_desktop(app.clone(), &state, &config, entry, id, &env)?;
         if upnp {
             // the port opened on the router for the match, taken back when the game ends
@@ -456,6 +459,37 @@ fn launch_match(app: AppHandle, state: State<AppState>, id: String, env: std::co
     }
 }
 
+#[tauri::command]
+fn list_replays(state: State<AppState>) -> Vec<Value> {
+    replays::list(&state.data)
+}
+
+#[tauri::command]
+fn replays_folder(state: State<AppState>) -> Result<String> {
+    let dir = replays::dir(&state.data);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn delete_replay(state: State<AppState>, id: String) -> Result<()> {
+    replays::delete(&state.data, &id)
+}
+
+#[tauri::command]
+fn play_replay(app: AppHandle, state: State<AppState>, id: String) -> Result<()> {
+    let (game, env) = replays::playback(&state.data, &id)?;
+    let config = state.config()?;
+    let entry = config.game(&game).ok_or("This replay's game is not in the library.")?.clone();
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, entry, env);
+        Err("Replays are not available on Android.".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    launch_desktop(app, &state, &config, entry, game, &env)
+}
+
 /// The public IPv4 address the home router reports (UPnP / NAT-PMP), and whether it is a shared
 /// (carrier-grade NAT) one, which other players cannot reach directly.
 #[tauri::command]
@@ -484,6 +518,36 @@ fn write_avatar(state: State<AppState>, name: String, rgba: Vec<u8>) -> Result<S
     tailnet::write_avatar_to(&state.data.join("avatars"), &name, &rgba).map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Linux: every game runs with the fix library (x2-utf8fix.so: the Deck's ≡ as Start, the mixer,
+/// netplay and replays, scanlines), even when the launcher was not started by its script (which
+/// preloads it) and the game's settings don't name it. X2FIX_OFF=1 in a game's settings: without it.
+#[cfg(target_os = "linux")]
+fn with_fix_lib(env: &mut Vec<(String, String)>) {
+    if env.iter().any(|(k, v)| k == "X2FIX_OFF" && v == "1") {
+        return;
+    }
+    let inherited = std::env::var("LD_PRELOAD").unwrap_or_default();
+    if env.iter().any(|(k, v)| k == "LD_PRELOAD" && v.contains("x2-utf8fix")) || inherited.contains("x2-utf8fix") {
+        return;
+    }
+    // installed for SteamOS (~/.local/share/typex2-llvm), or the package's llvm folder next to the AppImage
+    let mut candidates = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(Path::new(&home).join(".local/share/typex2-llvm/x2-utf8fix.so"));
+    }
+    if let Some(dir) = std::env::var_os("APPIMAGE").as_ref().and_then(|a| Path::new(a).parent().map(Path::to_path_buf)) {
+        candidates.push(dir.join("llvm/x2-utf8fix.so"));
+    }
+    let Some(lib) = candidates.into_iter().find(|p| p.is_file()) else { return };
+    let lib = lib.to_string_lossy().into_owned();
+    match env.iter_mut().find(|(k, _)| k == "LD_PRELOAD") {
+        Some((_, v)) => *v = if v.is_empty() { lib } else { format!("{lib}:{v}") },
+        None => env.push(("LD_PRELOAD".into(), lib)),
+    }
+}
+#[cfg(all(not(target_os = "linux"), not(target_os = "android")))]
+fn with_fix_lib(_env: &mut Vec<(String, String)>) {}
+
 /// The desktop: x2-player with the game's library, its output passed on as events.
 #[cfg(not(target_os = "android"))]
 fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: GameEntry, id: String, extra: &std::collections::HashMap<String, String>) -> Result<()> {
@@ -496,7 +560,10 @@ fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: Game
         return Err("A game is already running.".into());
     }
     let (env, args) = entry.settings.launch();
-    let env = tailnet::merge_env(env, extra);
+    let mut env = tailnet::merge_env(env, extra);
+    if native.is_none() {
+        with_fix_lib(&mut env);
+    }
     if native.is_some() {
         native::prepare(&id, Path::new(&entry.path), &entry.settings)?;
     }
@@ -620,6 +687,10 @@ pub fn run() {
             launch,
             launch_match,
             public_ip,
+            list_replays,
+            replays_folder,
+            delete_replay,
+            play_replay,
             external::open_external,
             external::reveal_path,
             tailnet_status,

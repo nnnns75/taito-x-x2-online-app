@@ -34,6 +34,23 @@ export interface Device { serial: string; model: string; state: string }
 export interface DeviceList { adb: boolean; devices: Device[] }
 
 /** A game's sheet looked up online when it was added (meta.rs): Steam, else Wikidata. */
+/** A recorded online match (src-tauri/src/replays.rs). */
+export interface ReplayPlayer { side: 1 | 2; pseudo: string | null; rank: number | null }
+export interface Replay {
+  id: string;
+  /** seconds since 1970 */
+  time: number;
+  game: string;
+  title: string | null;
+  mode: "lobby" | "direct" | "watch";
+  /** this player's side */
+  side: 0 | 1 | 2;
+  players: ReplayPlayer[];
+  file: string;
+  /** length */
+  seconds: number;
+}
+
 export interface GameMeta {
   source: "steam" | "wikidata";
   name?: string;

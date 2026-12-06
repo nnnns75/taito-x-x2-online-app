@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Boxes, Gamepad2, Globe, Info, Library, ScrollText, Wrench } from "lucide-react";
+import { Boxes, Clapperboard, Gamepad2, Globe, Info, Library, ScrollText, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Dot } from "@/components/sidebar/Dot";
 import { NavItem } from "@/components/sidebar/NavItem";
 import { useAppState, useNarrow } from "@/hooks";
 import { cn } from "@/lib";
-import { genreSections, type SectionKey } from "@/lib/genres";
+import { byTitle, genreSections, type SectionKey } from "@/lib/genres";
 import { useFavorites, useLobby, useUi, type Page } from "@/stores";
 
 export function Sidebar() {
@@ -56,10 +56,11 @@ export function Sidebar() {
             />
           )}
           <NavItem label={t("nav.library")} icon={<Library />} active={at("library")} onClick={() => go("library")} />
+          {desktop && <NavItem label={t("nav.replays")} icon={<Clapperboard />} active={at("replays")} onClick={() => go("replays")} />}
           {data && data.games.length > 0 && (
             <div className="mt-4 flex flex-col gap-0.5 max-md:hidden">
               <p className="px-3 pb-1 text-[11px] uppercase tracking-wider text-muted-foreground">{t("nav.games")}</p>
-              {[{ key: "favorites" as SectionKey, games: favorites.map((id) => data.games.find((g) => g.id === id)).filter((g) => !!g) }, ...genreSections(data.games)]
+              {[{ key: "favorites" as SectionKey, games: byTitle(favorites.map((id) => data.games.find((g) => g.id === id)).filter((g) => !!g)) }, ...genreSections(data.games)]
                 .filter((s) => s.games.length > 0)
                 .map((s) => (
                 <div key={s.key} className="flex flex-col gap-0.5">

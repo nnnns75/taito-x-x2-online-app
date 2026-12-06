@@ -95,3 +95,28 @@ func TestRelayTCP(t *testing.T) {
 	}
 	c.Close()
 }
+
+func TestRelayUDPSpectateur(t *testing.T) {
+	game, local, remote, peer, watcher := udp(t), udp(t), udp(t), udp(t), udp(t)
+	go RelayUDP(local, remote, func() net.Addr { return peer.LocalAddr() }, game.LocalAddr().(*net.UDPAddr))
+	req := []byte("X2NP\x06\x03\x01\x00demande")
+	watcher.WriteTo(req, remote.LocalAddr())
+	got, from := recv(t, game)
+	if !bytes.Equal(got, req) {
+		t.Fatalf("le jeu a reçu %q", got)
+	}
+	if from.String() == local.LocalAddr().String() {
+		t.Fatal("le spectateur arrive par l'adresse du pair")
+	}
+	game.WriteTo([]byte("images"), from) // réponse du jeu à ce spectateur
+	got, src := recv(t, watcher)
+	if !bytes.Equal(got, []byte("images")) || src.String() != remote.LocalAddr().String() {
+		t.Fatalf("le spectateur a reçu %q de %v", got, src)
+	}
+	// un autre paquet d'un inconnu (pas un spectateur) reste jeté
+	watcher.WriteTo([]byte("X2NP\x02\x02\x01\x00entrées"), remote.LocalAddr())
+	game.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, _, err := game.ReadFrom(make([]byte, 64)); err == nil {
+		t.Fatal("un paquet de joueur d'un inconnu est arrivé au jeu")
+	}
+}
