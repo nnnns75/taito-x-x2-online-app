@@ -588,7 +588,9 @@ static int overlay_install(void) {
 static int dc_on;
 static uint64_t dc_frames, dc_last;
 static pthread_mutex_t dc_lock = PTHREAD_MUTEX_INITIALIZER;
-static uintptr_t dc_rng[4][2]; /* [début, fin) des fonctions de date du jeu */
+#define DC_N 7
+static uintptr_t dc_rng[DC_N][2]; /* [début, fin) des fonctions de date du jeu */
+static const char *dc_names[DC_N] = {"c_time32", "c_ctime32", "GetLocalTime", "GetSystemTimeAsFileTime", "c_time64", "GetSystemTime", "GetTimeZoneInformation"};
 static uint64_t (*dc_count)(void);
 static uint64_t date_ns(void) { return dc_on == 2 ? dc_count() * 16666667ull : 0; }
 /* Sans image pendant plus de 250 ms (chargement, attente d'un périphérique), l'horloge virtuelle
@@ -617,7 +619,7 @@ static void det_frame(void) {
     pthread_mutex_unlock(&dc_lock);
 }
 static int from_game_date(uintptr_t ret) {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < DC_N; i++)
         if (ret >= dc_rng[i][0] && ret < dc_rng[i][1]) return 1;
     return 0;
 }
@@ -643,6 +645,28 @@ int gettimeofday(struct timeval *restrict tv, void *restrict tz) {
     if (!real) real = (int (*)(struct timeval *restrict, void *restrict))dlsym(RTLD_NEXT, "gettimeofday");
     return real(tv, tz);
 }
+/* GetSystemTime (CLOCK_REALTIME) et l'heure locale de GetLocalTime / GetTimeZoneInformation : en
+ * heure universelle, pour que deux consoles de fuseaux différents lisent la même date. */
+int clock_gettime(clockid_t clk, struct timespec *ts) {
+    static int (*real)(clockid_t, struct timespec *);
+    if (dc_on && clk == CLOCK_REALTIME && from_game_date((uintptr_t)__builtin_return_address(0))) {
+        uint64_t ns = dc_on == 2 ? date_ns() : det_ns();
+        ts->tv_sec = (time_t)(DC_EPOCH + ns / 1000000000ull);
+        ts->tv_nsec = (long)(ns % 1000000000ull);
+        return 0;
+    }
+    if (!real) real = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");
+    return real(clk, ts);
+}
+struct tm *localtime_r(const time_t *restrict t, struct tm *restrict out) {
+    static struct tm *(*real)(const time_t *restrict, struct tm *restrict);
+    if (dc_on && from_game_date((uintptr_t)__builtin_return_address(0))) return gmtime_r(t, out);
+    if (!real) real = (struct tm *(*)(const time_t *restrict, struct tm *restrict))dlsym(RTLD_NEXT, "localtime_r");
+    return real(t, out);
+}
+/* les fonctions de date du jeu (toutes, sinon les quatre premières des anciens lecteurs) */
+static int find_sized(const char **names, uintptr_t (*out)[2], int n);
+static int dc_find(void) { return find_sized(dc_names, dc_rng, DC_N) || find_sized(dc_names, dc_rng, 4); }
 /* adresse et taille de symboles de l'exécutable */
 static int find_sized(const char **names, uintptr_t (*out)[2], int n) {
     uintptr_t a[16] = {0};
@@ -675,8 +699,7 @@ static void hook_detclock(void) {
     if (!exe_base) dl_iterate_phdr(find_base, NULL);
     const char *names[] = {"x2_guest_ns", "x2_guest_clock_frame", "x2_time_ns"};
     uintptr_t a[3] = {0};
-    const char *dates[] = {"c_time32", "c_ctime32", "GetLocalTime", "GetSystemTimeAsFileTime"};
-    if (!find_symbols(names, a, 3) || !find_sized(dates, dc_rng, 4)) { fprintf(stderr, "[x2-fix] horloge déterministe : symboles introuvables\n"); return; }
+    if (!find_symbols(names, a, 3) || !dc_find()) { fprintf(stderr, "[x2-fix] horloge déterministe : symboles introuvables\n"); return; }
     if (atoi(v) == 2) { /* date seule : avance avec les images présentées, horloge du jeu inchangée */
         const char *fc[] = {"gfx_frame_count"};
         uintptr_t b[1] = {0};
@@ -775,6 +798,7 @@ static bool *np_cprev[2];
 static pthread_mutex_t *np_jvs_lock;
 static int64_t *np_off, *np_last_present;
 static uint64_t *np_frames;
+static uint64_t np_frame_now(void) { return np_frames ? *np_frames : 0; }
 static uint64_t (*np_time)(void);
 static HostFn np_tick;
 
@@ -1480,6 +1504,19 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
     if (net_on) {
         if (np_state < 2) np_step(*np_frames);
         if (!dg_main) dg_main = (pid_t)syscall(SYS_gettid);
+        /* à la connexion (première image), les deux consoles repartent de la même heure : avant, elle
+         * dépendait du chargement de chacune (Sleep pendant le démarrage), 13 s ici, 18 s là-bas, et le
+         * jeu en tirait un hasard différent (adversaire, stage). 1 h : au-delà de tout démarrage. */
+        static int dg_synced;
+        if (!dg_synced && np_state == 1) {
+            dg_synced = 1;
+            uint64_t t0 = 3600000000000ull;
+            if (__atomic_load_n(&dg_t, __ATOMIC_RELAXED) > t0) fprintf(stderr, "[x2-net] horloge du jeu au-delà d'une heure au démarrage : non recalée\n");
+            else {
+                __atomic_store_n(&dg_t, t0, __ATOMIC_RELAXED);
+                dg_prev = t0 - 16666667ull;
+            }
+        }
         uint64_t t = __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
         if (t < dg_prev + 16666667ull) t = dg_prev + 16666667ull;
         __atomic_store_n(&dg_t, t, __ATOMIC_RELAXED);
@@ -2191,6 +2228,11 @@ install:
         return;
     }
     net_on = 1;
+    /* date du jeu commune aux deux consoles : 1er déc. 2011 12:00 UTC + images jouées (synchronisées) */
+    if (!dc_on && dc_find()) {
+        dc_count = np_frame_now;
+        dc_on = 2;
+    } else if (!dc_on) fprintf(stderr, "[x2-net] date du jeu non synchronisée (fonctions de date introuvables)\n");
     if (np_replay || np_watch) { /* accéléré possible : l'horloge du lecteur passe par wp_now */
         if (jump_to(a[11], (void *)wp_now)) np_time = wp_now;
         else fprintf(stderr, "[x2-net] accéléré indisponible\n");

@@ -1218,6 +1218,18 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
     if (net_on) {
         if (np_state < 2) np_step(*np_frames);
         if (!dg_main) dg_main = pGetCurrentThreadId();
+        /* à la connexion (première image), les deux consoles repartent de la même heure (comme la
+         * version Linux) : sinon elle dépend du chargement de chacune et le hasard du jeu diffère. */
+        static int dg_synced;
+        if (!dg_synced && np_state == 1) {
+            dg_synced = 1;
+            u64 t0 = 3600000000000ull;
+            if (__atomic_load_n(&dg_t, __ATOMIC_RELAXED) > t0) xlog("[x2-net] horloge du jeu au-delà d'une heure au démarrage : non recalée");
+            else {
+                __atomic_store_n(&dg_t, t0, __ATOMIC_RELAXED);
+                dg_prev = t0 - 16666667ull;
+            }
+        }
         u64 t = __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
         if (t < dg_prev + 16666667ull) t = dg_prev + 16666667ull;
         __atomic_store_n(&dg_t, t, __ATOMIC_RELAXED);
@@ -1249,6 +1261,52 @@ static void np_time_get(void *cpu) { /* timeGetTime : graine commune aux amorça
     }
     np_tick(cpu);
 }
+/* Date du jeu commune aux deux consoles (comme la version Linux) : 1er déc. 2011 12:00 UTC + images
+ * jouées, en heure universelle. Remplace les fonctions de date du runtime pendant le jeu en ligne. */
+#define DC_EPOCH 1322740800ull
+static void wr8(u32 a, u8 v) { (*np_mem)[a] = v; }
+static void wr16(u32 a, u16 v) { wr8(a, (u8)v); wr8(a + 1, (u8)(v >> 8)); }
+static void wr32(u32 a, u32 v) { wr16(a, (u16)v); wr16(a + 2, (u16)(v >> 16)); }
+static u64 dd_ns(void) { return *np_frames * 16666667ull; }
+static u32 dd_arg(void *cpu, int i) { return rd32(((CpuHead *)cpu)->esp + 4 + 4 * i); }
+static void dd_systemtime(u32 p) { /* SYSTEMTIME, UTC */
+    u64 ns = dd_ns(), t = DC_EPOCH + ns / 1000000000ull;
+    s64 days = (s64)(t / 86400);
+    u32 sod = (u32)(t % 86400);
+    s64 z = days + 719468, era = z / 146097; /* jours -> date civile (H. Hinnant) */
+    u32 doe = (u32)(z - era * 146097), yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    u32 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    u32 d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
+    u32 y = (u32)(yoe + era * 400) + (m <= 2);
+    wr16(p, (u16)y), wr16(p + 2, (u16)m), wr16(p + 4, (u16)((days + 4) % 7)), wr16(p + 6, (u16)d);
+    wr16(p + 8, (u16)(sod / 3600)), wr16(p + 10, (u16)(sod / 60 % 60)), wr16(p + 12, (u16)(sod % 60));
+    wr16(p + 14, (u16)(ns % 1000000000ull / 1000000ull));
+}
+static void dd_local(void *cpu) { dd_systemtime(dd_arg(cpu, 0)); }
+static void dd_filetime(void *cpu) {
+    u64 ns = dd_ns(), ft = (DC_EPOCH + ns / 1000000000ull + 11644473600ull) * 10000000ull + ns % 1000000000ull / 1000ull * 10ull;
+    u32 p = dd_arg(cpu, 0);
+    wr32(p, (u32)ft), wr32(p + 4, (u32)(ft >> 32));
+}
+static void dd_time32(void *cpu) {
+    u32 t = (u32)(DC_EPOCH + dd_ns() / 1000000000ull), p = dd_arg(cpu, 0);
+    if (p) wr32(p, t);
+    ((CpuHead *)cpu)->eax = t;
+}
+static void dd_time64(void *cpu) {
+    u32 t = (u32)(DC_EPOCH + dd_ns() / 1000000000ull), p = dd_arg(cpu, 0);
+    if (p) wr32(p, t), wr32(p + 4, 0);
+    ((CpuHead *)cpu)->eax = t, ((CpuHead *)cpu)->edx = 0;
+}
+static void hook_dates(void) {
+    const char *names[] = {"GetLocalTime", "GetSystemTime", "GetSystemTimeAsFileTime", "c_time32", "c_time64"};
+    void *fns[] = {(void *)dd_local, (void *)dd_local, (void *)dd_filetime, (void *)dd_time32, (void *)dd_time64};
+    uptr a[5] = {0};
+    find_symbols(names, a, 5);
+    int n = 0;
+    for (int i = 0; i < 5; i++) n += a[i] && jump_to(a[i], fns[i]);
+    if (n < 5) xlog("[x2-net] date du jeu : %d fonctions sur 5 synchronisées", n);
+}
 static void hook_netplay(void) {
     char mode[32], v[256];
     if (!env("X2NET_MODE", mode, sizeof mode) || !scmp(mode, "off") || !scmp(mode, "0")) return;
@@ -1279,6 +1337,7 @@ static void hook_netplay(void) {
         return;
     }
     net_on = 1;
+    hook_dates();
     if ((np_replay || np_watch) && jump_to(a[11], (void *)wp_now)) np_time = wp_now; /* accéléré possible */
     xlog("[x2-net] netplay (Windows) : %s, port UDP %u, délai %u", np_watch ? "spectateur" : np_replay ? "replay" : np_side == 1 ? "hôte" : "invité", np_port, np_delay);
 }

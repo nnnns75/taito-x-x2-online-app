@@ -7,6 +7,17 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.2 - 2026-12-06 (nnnns75)
+
+- **En ligne, même stage et même hasard des deux côtés** dans plus de jeux : à la connexion, l'heure
+  du jeu des deux consoles repart du même point (avant, elle dépendait du temps de chargement de
+  chacune : jusqu'à 5 s d'écart) ; la date du jeu (GetLocalTime, GetSystemTime, time...) est la même
+  des deux côtés, en heure universelle, et avance avec les images du match. Vérifié sur KOF XIII
+  Climax (stage identique, aussi Linux contre Windows), Aquapazza, Gouketsuji. Les deux joueurs
+  doivent avoir la 0.9.2.
+- Pas encore réglé : Street Fighter III 3rd Strike et Vampire Savior (émulateur dans un fil à part,
+  pas déterministe même hors ligne) ; Chaos Code peut encore diverger en plein combat.
+
 ## 0.9.1 - 2026-12-06 (nnnns75)
 
 - **Mode spectateur** : page En ligne > « Matchs en direct » > Regarder (jusqu'à 8 spectateurs par
