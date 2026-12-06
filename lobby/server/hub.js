@@ -3,14 +3,22 @@
 const CHALLENGE_MS = 60000;
 const CLAIM_MS = 120000;
 const DELAY = 3;
+// Salons (Paprium Online) : 2 ou 3 joueurs, sans classement. Seuls les clients qui annoncent un jeu de
+// ROOM_GAMES les voient ; les autres (Type X Recomp) ne reçoivent rien de nouveau.
+const ROOM_GAMES = new Set(['paprium']);
+const ROOM_MAX = 3;
+const ROOM_MODES = new Set(['coop', 'trio', 'arcade']); // coop : 2 joueurs ; trio : 3-Player Mode (3 requis) ; arcade : Multiplayer 2-3
+const INVITE_MS = 60000;
 
 function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } = {}) {
   const sessions = new Map(); // pseudo -> session { conn, pseudo, token, games, ip, match }
   const pending = new Map();  // "de>à" -> { from, to, game, timer }
   const matches = new Map();  // id -> { id, game, p1, p2, claims: Map(round -> {p: won}), timers: Map(round -> timer) }
+  const rooms = new Map();    // id -> { id, game, host, mode, delay, members: [{ pseudo, ready }], playing, match }
+  let roomSeq = 0;
 
   const send = (s, o) => { if (s) s.conn.send(o); };
-  const status = (s) => (s.match ? 'match' : 'online');
+  const status = (s) => (s.match || (s.room && rooms.get(s.room)?.playing) ? 'match' : 'online');
   // l'hôte (joueur 1) d'un match en cours annonce de quoi le regarder (mode spectateur) : le jeu,
   // l'adversaire, les rangs et son adresse Tailscale (les joueurs se l'échangent déjà en match)
   const watchInfo = (s) => {
@@ -28,6 +36,120 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
   const broadcast = (o, except) => { for (const s of sessions.values()) if (s !== except) send(s, o); };
   const sendPlayers = () => broadcast({ type: 'players', players: players() });
 
+  // ---- salons
+  const roomView = (r) => ({ id: r.id, game: r.game, host: r.host, mode: r.mode, delay: r.delay, playing: r.playing,
+    members: r.members.map((m, slot) => ({ pseudo: m.pseudo, slot, ready: m.ready, ping: sessions.get(m.pseudo)?.ping ?? null })) });
+  const seesRooms = (s) => s.games.some((g) => ROOM_GAMES.has(g));
+  function sendRooms() {
+    const list = [...rooms.values()].map(roomView);
+    for (const s of sessions.values()) if (seesRooms(s)) send(s, { type: 'rooms', rooms: list });
+  }
+  function leaveRoom(s, why) {
+    const r = s.room ? rooms.get(s.room) : null;
+    s.room = null;
+    if (!r) return;
+    if (r.host === s.pseudo) { // l'hôte part : le salon ferme
+      rooms.delete(r.id);
+      for (const m of r.members) {
+        const o = sessions.get(m.pseudo);
+        if (o && o !== s) { o.room = null; send(o, { type: 'room_closed', room: r.id, reason: why || "L'hôte a quitté le salon" }); }
+      }
+    } else {
+      r.members = r.members.filter((m) => m.pseudo !== s.pseudo);
+      if (!r.playing) for (const m of r.members) m.ready = false;
+    }
+    sendRooms(); sendPlayers();
+  }
+  function roomMessage(s, m) {
+    const me = s.pseudo, err = (message) => send(s, { type: 'error', message });
+    const r = s.room ? rooms.get(s.room) : null;
+    const isHost = r && r.host === me;
+    switch (m.type) {
+      case 'rooms': return send(s, { type: 'rooms', rooms: [...rooms.values()].map(roomView) });
+      case 'room_create': {
+        if (!ROOM_GAMES.has(m.game) || !s.games.includes(m.game)) return err('Jeu inconnu');
+        if (s.match) return err('Déjà en match');
+        if (!s.ip) return err('Connexion Tailscale manquante');
+        if (r) leaveRoom(s);
+        const id = 'r' + (++roomSeq);
+        rooms.set(id, { id, game: m.game, host: me, mode: ROOM_MODES.has(m.mode) ? m.mode : 'coop',
+          delay: Number.isInteger(m.delay) && m.delay >= 1 && m.delay <= 15 ? m.delay : DELAY, members: [{ pseudo: me, ready: true }], playing: false, match: 0 });
+        s.room = id;
+        sendRooms(); sendPlayers();
+        return send(s, { type: 'room_joined', room: id });
+      }
+      case 'room_join': {
+        const t = rooms.get(m.room);
+        if (!t) return err('Salon introuvable');
+        if (t === r) return;
+        if (!s.games.includes(t.game)) return err("Vous n'avez pas ce jeu");
+        if (t.playing) return err('Partie en cours dans ce salon');
+        if (t.members.length >= ROOM_MAX) return err('Salon complet (3 joueurs)');
+        if (s.match) return err('Déjà en match');
+        if (!s.ip) return err('Connexion Tailscale manquante');
+        if (r) leaveRoom(s);
+        t.members.push({ pseudo: me, ready: false });
+        s.room = t.id;
+        sendRooms(); sendPlayers();
+        return send(s, { type: 'room_joined', room: t.id });
+      }
+      case 'room_leave': return leaveRoom(s);
+      case 'room_invite': {
+        const t = sessions.get(m.to);
+        if (!r) return err("Vous n'êtes dans aucun salon");
+        if (!t || t === s || !t.games.includes(r.game)) return err('Joueur introuvable ou sans le jeu');
+        return send(t, { type: 'room_invite', from: me, room: r.id, game: r.game, expires: INVITE_MS });
+      }
+      case 'room_set': {
+        if (!isHost || r.playing) return;
+        if (ROOM_MODES.has(m.mode)) r.mode = m.mode;
+        if (Number.isInteger(m.delay) && m.delay >= 1 && m.delay <= 15) r.delay = m.delay;
+        for (const x of r.members) x.ready = x.pseudo === r.host;
+        return sendRooms();
+      }
+      case 'room_ready': {
+        if (!r || r.playing) return;
+        const x = r.members.find((y) => y.pseudo === me);
+        if (x) x.ready = m.ready !== false;
+        return sendRooms();
+      }
+      case 'room_kick': {
+        if (!isHost || m.pseudo === me) return;
+        const o = sessions.get(m.pseudo);
+        if (!o || o.room !== r.id) return;
+        leaveRoom(o);
+        return send(o, { type: 'room_closed', room: r.id, reason: "Exclu du salon par l'hôte" });
+      }
+      case 'room_start': {
+        if (!isHost || r.playing) return;
+        const n = r.members.length;
+        if (n < 2) return err('Il faut au moins 2 joueurs');
+        if (r.mode === 'trio' && n !== 3) return err('Le mode 3 joueurs demande 3 joueurs');
+        if (r.mode === 'coop' && n !== 2) return err('Le mode coop se joue à 2 : choisissez Arcade ou 3 joueurs');
+        if (!r.members.every((x) => x.ready)) return err('Tout le monde doit être prêt');
+        const ss = r.members.map((x) => sessions.get(x.pseudo));
+        if (ss.some((x) => !x || !x.ip)) return err('Connexion Tailscale manquante');
+        r.playing = true;
+        r.match = (Date.now() & 0x7fffffff) ^ (++roomSeq << 8);
+        const names = r.members.map((x) => x.pseudo);
+        ss.forEach((x, slot) => send(x, { type: 'room_go', room: r.id, game: r.game, match: r.match, slot, players: n, mode: r.mode,
+          delay: r.delay, names, peers: slot === 0 ? ss.slice(1).map((y) => y.ip) : [ss[0].ip] }));
+        sendRooms(); return sendPlayers();
+      }
+      case 'room_end': { // la partie est finie pour ce joueur ; l'hôte rouvre le salon
+        if (!r || !r.playing || m.match !== r.match) return;
+        if (isHost) {
+          r.playing = false;
+          for (const x of r.members) x.ready = x.pseudo === r.host;
+          for (const x of r.members) { const o = sessions.get(x.pseudo); if (o && o !== s) send(o, { type: 'room_over', room: r.id, match: r.match }); }
+          sendRooms(); sendPlayers();
+        }
+        return;
+      }
+      default:
+    }
+  }
+
   function dropPending(pseudo) {
     for (const [k, c] of pending) if (c.from === pseudo || c.to === pseudo) { timers.clear(c.timer); pending.delete(k); }
   }
@@ -42,9 +164,10 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
 
   function welcome(conn, pseudo, token) {
     const old = sessions.get(pseudo);
-    const s = { conn, pseudo, token, games: [], ip: '', match: null, ping: conn.ping ?? null };
+    const s = { conn, pseudo, token, games: [], ip: '', match: null, room: null, ping: conn.ping ?? null };
     if (old) { // même compte ailleurs : l'ancienne connexion est remplacée
       if (old.match) endMatch(old.match);
+      if (old.room) leaveRoom(old, 'Hôte connecté ailleurs');
       dropPending(pseudo);
       old.replaced = true;
       send(old, { type: 'kicked', reason: 'Connecté ailleurs' });
@@ -61,6 +184,7 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
     if (!s || s.replaced || sessions.get(s.pseudo) !== s) return;
     if (s.match) endMatch(s.match);
     dropPending(s.pseudo);
+    if (s.room) leaveRoom(s);
     sessions.delete(s.pseudo);
     broadcast({ type: 'offline', pseudo: s.pseudo });
     sendPlayers();
@@ -124,6 +248,7 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
           case 'logout': store.dropSession(s.token); leave(s); s = null; return;
           case 'games':
             s.games = Array.isArray(m.ids) ? m.ids.filter((g) => typeof g === 'string' && g.length <= 32).slice(0, 64) : [];
+            if (seesRooms(s)) send(s, { type: 'rooms', rooms: [...rooms.values()].map(roomView) });
             return sendPlayers();
           case 'tailnet': s.ip = typeof m.ip === 'string' && /^[0-9a-f.:]{3,45}$/i.test(m.ip) ? m.ip : ''; return;
           case 'set_avatar': {
@@ -144,6 +269,9 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
             const p = typeof m.pseudo === 'string' ? store.profile(m.pseudo) : null;
             return p ? send(s, { type: 'profile', ...p }) : err('Joueur introuvable');
           }
+          case 'rooms': case 'room_create': case 'room_join': case 'room_leave': case 'room_invite': case 'room_set':
+          case 'room_ready': case 'room_kick': case 'room_start': case 'room_end':
+            return roomMessage(s, m);
           case 'challenge': {
             const t = sessions.get(m.to);
             if (!t || t === s) return err('Joueur introuvable');
@@ -169,6 +297,8 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
             if (!o) return err('Défi expiré');
             if (m.type === 'decline') return send(o, { type: 'declined', by: me });
             if (s.match || o.match) return err('Un des joueurs est déjà en match');
+            if (s.room) leaveRoom(s);
+            if (o.room) leaveRoom(o);
             dropPending(me); dropPending(c.from);
             const id = store.createMatch(c.game, c.from, me);
             matches.set(id, { id, game: c.game, p1: c.from, p2: me, claims: new Map(), timers: new Map() });
