@@ -340,6 +340,8 @@ static void engine_thread(X2Cpu *c) {
 void x2_audiere_mix(float *out, u32 frames, u32 rate);
 void x2_xaudio2_mix(float *out, u32 frames, u32 rate) {
     x2_audiere_mix(out, frames, rate); /* audiere streams (Chaos Code): same pull, also from the fix lib */
+    extern void x2_dmusic_mix(float *out, u32 frames, u32 rate);
+    x2_dmusic_mix(out, frames, rate); /* DirectMusic port (Chaos Breaker's MIDI) */
     /* headroom: Hyper Street Fighter II sends its mix at x8.89 (peaks up to x4 full scale) */
     static float gain = -1;
     /* 3rd Strike sends at full scale: no headroom needed */

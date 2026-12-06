@@ -57,6 +57,7 @@ add_library(x2rt_common OBJECT
   src/hle/xaudio2.c
     src/hle/msvcp90.c
     src/hle/audiere.c
+    src/hle/dmusic.c
   src/hle/d3dx_sprite.c
   src/hle/d3dx_font.c
   src/com.c

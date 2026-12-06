@@ -11,6 +11,8 @@ or link the following projects, under their own licenses.
 | [Capstone](https://github.com/capstone-engine/capstone) (5.0.1) | x86 disassembly in the recompiler | BSD-3-Clause |
 | [glslang](https://github.com/KhronosGroup/glslang) (16.6.0) | shader compilation for Vulkan | BSD-3-Clause, with parts under Apache-2.0 and other permissive licenses (see its `LICENSE.txt`) |
 | [stb_truetype](https://github.com/nothings/stb) (`runtime/src/third_party`) | font rendering on Android and Linux | public domain or MIT |
+| [TinySoundFont](https://github.com/schellingb/TinySoundFont) (`runtime/src/hle/tsf.h`) | MIDI music (DirectMusic: Chaos Breaker) | MIT |
+| [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) 2.0.3 by S. Christian Collins (`kit/bin/soundfonts`, in the packages) | the instruments of the MIDI music | GeneralUser GS License v2.0 (free use and redistribution) |
 | [libretro API headers](https://github.com/libretro/RetroArch) (`runtime/src/libretro`) | the RetroArch core | MIT |
 | [Tauri](https://tauri.app) and the launcher's Rust crates and npm packages | the launcher and the Android app | mostly MIT and/or Apache-2.0 (see `launcher/src-tauri/Cargo.lock` and `launcher/package-lock.json`) |
 

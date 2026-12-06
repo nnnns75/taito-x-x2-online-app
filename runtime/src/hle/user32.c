@@ -596,6 +596,18 @@ static void CoCreateInstance(X2Cpu *c) {
         RET(0);
         return;
     }
+    if (RD32(g) == 0xd2ac2881u || RD32(g) == 0xd2ac2892u) { /* CLSID_DirectMusicPerformance, CLSID_DirectMusicLoader */
+        extern u32 x2_dmusic_performance(void), x2_dmusic_loader(void);
+        WR32(ARG(4), RD32(g) == 0xd2ac2881u ? x2_dmusic_performance() : x2_dmusic_loader());
+        RET(0);
+        return;
+    }
+    if (RD32(g) == 0x636b9f10u) { /* CLSID_DirectMusic (Chaos Breaker's MIDI music) */
+        extern u32 x2_dmusic_create(void);
+        WR32(ARG(4), x2_dmusic_create());
+        RET(0);
+        return;
+    }
     if (RD32(g) == 0xc1f400a0u || RD32(g) == 0xc1f400a4u) { /* CLSID_SampleGrabber / CLSID_NullRenderer */
         extern u32 x2_dshow_create_filter(bool grabber, u32 iid);
         WR32(ARG(4), x2_dshow_create_filter(RD32(g) == 0xc1f400a0u, iid));
