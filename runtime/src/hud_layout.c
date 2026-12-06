@@ -12,6 +12,12 @@ static const struct { const char *id; float fy, fx; } HUD_SLOTS[] = {
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+/* colonne de largeur w : marge, avatar carré, emblème (160 x 60), pseudo, rang, marge */
+int hud_column_height(int w) {
+    int pad = w / 12 > 2 ? w / 12 : 2, a = w - 2 * pad, eh = a * 60 / 160, nf = clampi(w / 5, 11, 30), rf = nf * 8 / 10;
+    return pad + a + pad + eh + pad + nf + nf / 4 + rf + 2 * pad;
+}
+
 static int slot_of(const char *id, float *fy, float *fx) {
     if (!id) return 0;
     for (int i = 0; HUD_SLOTS[i].id; i++)
@@ -41,6 +47,16 @@ HudLayout hud_layout(int ww, int wh, HudRect g, const char *id) {
         int w = band - 2 * m;
         l.side[0] = (HudRect){g.x - band + m, g.y + m, w, 2 * bh};
         l.side[1] = (HudRect){g.x + g.w + m, g.y + m, w, 2 * bh};
+    } else if (band >= 64) {
+        /* bandes plus étroites (jeu 4:3 sur l'écran 16:10 du Deck) : une colonne par joueur, hors de
+         * l'image du jeu (avatar, emblème, pseudo, rang les uns sous les autres) */
+        int mm = band / 12 > 2 ? band / 12 : 2, w = band - 2 * mm;
+        l.where = HUD_BANDS;
+        l.stacked = 2;
+        int h = hud_column_height(w);
+        if (h > g.h - 2 * mm) h = g.h - 2 * mm;
+        l.side[0] = (HudRect){g.x - band + mm, g.y + mm, w, h};
+        l.side[1] = (HudRect){g.x + g.w + mm, g.y + mm, w, h};
     } else if (slot_of(id, &fy, &fx)) {
         l.where = HUD_SLOT;
         inline_blocks(&l, g, bh, g.y + (int)(fy * (float)g.h), fx);

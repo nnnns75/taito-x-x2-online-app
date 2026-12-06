@@ -72,7 +72,7 @@ static void text_line(unsigned char *px, int bw, int bh, int x0, int x1, int top
         }
         cps[n++] = 0x2026, w += ew;
     }
-    float pen = right ? (float)x1 - w : (float)x0;
+    float pen = right == 2 ? (float)x0 + ((float)(x1 - x0) - w) / 2 : right ? (float)x1 - w : (float)x0;
     int base = top + fs * 8 / 10;
     unsigned r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
     for (int i = 0; i < n; i++) {
@@ -111,6 +111,23 @@ static void emblem(unsigned char *px, int bw, int x, int y, int ew, int eh, cons
 
 void hud_compose_block(unsigned char *px, int w, int h, const X2Hud *s, int side, int stacked, HudRasterFn raster) {
     for (int i = 0; i < w * h; i++) px[4 * i] = px[4 * i + 1] = px[4 * i + 2] = 0, px[4 * i + 3] = BG_A;
+    if (stacked == 2) { /* colonne étroite (bandes du Deck) : avatar, emblème, pseudo, rang, centrés */
+        int pad = w / 12 > 2 ? w / 12 : 2, a = w - 2 * pad, eh = a * EH / EW;
+        int nf = w / 5 < 11 ? 11 : w / 5 > 30 ? 30 : w / 5, rf = nf * 8 / 10;
+        if (a < 4) return;
+        int y = pad;
+        if (s->valid[side] && s->avatar[side] && y + a <= h) avatar(px, w, pad, y, a, s->avatar[side]);
+        y += a + pad;
+        if (s->valid[side] && s->emblem[side] && y + eh <= h) emblem(px, w, pad, y, a, eh, s->emblem[side]);
+        y += eh + pad;
+        if (!s->valid[side]) {
+            text_line(px, w, h, pad, w - pad, y, nf, "…", 0x9a9aa0, 2, raster);
+            return;
+        }
+        text_line(px, w, h, pad / 2, w - pad / 2, y, nf, s->name[side], 0xffffff, 2, raster);
+        text_line(px, w, h, pad / 2, w - pad / 2, y + nf + nf / 4, rf, s->rank[side], 0xf2c94c, 2, raster);
+        return;
+    }
     int pad = h / (stacked ? 16 : 8) > 2 ? h / (stacked ? 16 : 8) : 2;
     int row = stacked ? h / 2 : h; /* ligne de l'avatar et de l'emblème */
     int a = row - 2 * pad, ew = a * EW / EH;

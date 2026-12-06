@@ -17,6 +17,8 @@ games are recompiled on your computer from your own files.
 - **Chaos Breaker** : la musique marche (DirectMusic émulé, TinySoundFont, banque GeneralUser GS).
 - **Steam Deck** : le bouton ≡ (Start) marche dans tous les jeux (le correctif x2-utf8fix.so est
   ajouté à chaque jeu par le launcher).
+- Pseudos, rangs et avatars pendant un match : dans les bandes noires à gauche et à droite des jeux
+  4:3, aussi sur l'écran du Deck (colonne étroite), pour ne plus gêner l'image.
 - Bibliothèque triée par ordre alphabétique.
 - Liens et dossiers : s'ouvrent de nouveau depuis l'AppImage (navigateur flatpak du Deck).
 - Compatible en ligne avec la 0.9 (mêmes échanges réseau pour jouer).
