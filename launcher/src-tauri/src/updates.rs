@@ -5,7 +5,6 @@ use reqwest::StatusCode;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{cmp::Ordering, time::Duration};
-use tauri_plugin_opener::OpenerExt;
 
 const LATEST: &str = "https://api.github.com/repos/nnnns75/taito-x-x2-online-app/releases/latest";
 /// Recent releases, candidates included, newest first (drafts are not listed publicly).
@@ -150,7 +149,7 @@ fn release_url(tag: &str, candidate: bool) -> Result<String, String> {
 #[tauri::command]
 pub fn open_release(app: tauri::AppHandle, tag: String) -> Result<(), String> {
     let url = release_url(&tag, is_candidate(installed_version()))?;
-    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    crate::external::open_url(&app, &url)
 }
 
 #[cfg(test)]

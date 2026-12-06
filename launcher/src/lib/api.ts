@@ -62,8 +62,8 @@ export async function pickFolder(title: string): Promise<string | null> {
 
 export async function reveal(path: string) {
   if (!inTauri) return;
-  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-  await revealItemInDir(path);
+  // through the launcher: from the AppImage the system's opener needs a clean environment
+  await call<void>("reveal_path", { path });
 }
 
 export async function listen<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
@@ -75,6 +75,5 @@ export async function listen<T>(event: string, handler: (payload: T) => void): P
 /** A web page in the system's browser. */
 export async function openUrl(url: string) {
   if (!inTauri) return void window.open(url, "_blank");
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  await openUrl(url);
+  await call<void>("open_external", { url });
 }

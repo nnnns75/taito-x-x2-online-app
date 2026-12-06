@@ -6,6 +6,7 @@ pub mod android;
 pub mod art;
 pub mod config;
 pub mod device;
+pub mod external;
 pub mod games;
 pub mod kit;
 pub mod native;
@@ -619,6 +620,8 @@ pub fn run() {
             launch,
             launch_match,
             public_ip,
+            external::open_external,
+            external::reveal_path,
             tailnet_status,
             tailnet_peer,
             write_avatar,
