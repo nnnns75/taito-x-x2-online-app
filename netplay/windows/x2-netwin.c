@@ -247,7 +247,7 @@ static int jump_to(uptr fn, void *target) {
 typedef struct { u32 eax, ecx, edx, ebx, esp; } CpuHead;
 typedef void (*HostFn)(void *cpu);
 #define NP_MAGIC 0x504e3258u
-#define NP_VER 1
+#define NP_VER 2 /* 2 : horloge du démarrage figée sur la graine commune (0.9.3) */
 #define NP_RING 4096
 #define NP_CHK 120
 enum { NP_HELLO = 1, NP_INPUT = 2, NP_BYE = 3, NP_PROFILE = 4, NP_RESULT = 5 };
@@ -1200,7 +1200,33 @@ static void np_step(u64 n) {
 static u64 dg_t = 10000000000ull, dg_prev;
 static u32 dg_main;
 static int dg_is_main(void) { return !dg_main || pGetCurrentThreadId() == dg_main; }
+/* Démarrage (avant la première image), comme la version Linux : connexion à la première lecture de
+ * l'heure, puis heure du jeu figée sur une valeur tirée de la graine commune (beaucoup de jeux
+ * amorcent leur hasard à ce moment : KOF 98, srand(GetTickCount())). Garde-fou : 30 s. */
+static volatile int dg_boot = 1, dg_boot_stall, dg_boot_done;
+static u64 dg_boot_t0;
+static void *dg_boot_lock;
+static void dg_boot_base(void) {
+    np_once();
+    if (np_state != 1) { dg_boot = 0; return; }
+    if (np_goketsuji) { dg_boot = 0; return; } /* attend 1 ms par 1 ms au chargement ; hasard synchronisé à part */
+    __atomic_store_n(&dg_t, 10000000000ull + (u64)(np_seed % 997u) * 1000000000ull + (u64)(np_seed >> 22) * 1000000ull, __ATOMIC_RELAXED);
+    dg_boot_t0 = np_now();
+}
+static u64 np_boot_ns(void) {
+    if (!__atomic_load_n(&dg_boot_done, __ATOMIC_ACQUIRE)) {
+        pAcquireSRWLockExclusive(&dg_boot_lock);
+        if (!dg_boot_done) { dg_boot_base(); __atomic_store_n(&dg_boot_done, 1, __ATOMIC_RELEASE); }
+        pReleaseSRWLockExclusive(&dg_boot_lock);
+    }
+    if (dg_boot && !dg_boot_stall && np_now() - dg_boot_t0 > 30000000000ull) {
+        dg_boot_stall = 1;
+        xlog("[x2-net] démarrage long : l'heure du jeu avance de nouveau (hasard du démarrage peut-être différent)");
+    }
+    return __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
+}
 static u64 np_det_ns(void) {
+    if (dg_boot) return np_boot_ns();
     if (dg_is_main()) {
         u64 t = __atomic_load_n(&dg_t, __ATOMIC_RELAXED), nb = dg_prev + 16666667ull;
         u64 step = t < nb && (nb - t) / 4 > 50000 ? (nb - t) / 4 : 50000;
@@ -1210,7 +1236,7 @@ static u64 np_det_ns(void) {
 }
 static void np_sleep(void *cpu) { /* remplace Sleep */
     u32 ms = rd32(((CpuHead *)cpu)->esp + 4);
-    if (dg_is_main()) __atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED);
+    if (dg_is_main() && (!dg_boot || dg_boot_stall)) __atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED);
     if (!ms || np_fast) pSwitchToThread();
     else pSleep(ms);
 }
@@ -1220,6 +1246,7 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
         if (!dg_main) dg_main = pGetCurrentThreadId();
         /* à la connexion (première image), les deux consoles repartent de la même heure (comme la
          * version Linux) : sinon elle dépend du chargement de chacune et le hasard du jeu diffère. */
+        dg_boot = 0;
         static int dg_synced;
         if (!dg_synced && np_state == 1) {
             dg_synced = 1;

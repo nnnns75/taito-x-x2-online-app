@@ -749,7 +749,7 @@ static void hook_detclock(void) {
 #include <sys/syscall.h>
 
 #define NP_MAGIC 0x504e3258u /* "X2NP" */
-#define NP_VER 1
+#define NP_VER 2 /* 2 : horloge du démarrage figée sur la graine commune (0.9.3) */
 #define NP_RING 4096
 #define NP_CHK 120 /* images entre deux contrôles */
 enum { NP_HELLO = 1, NP_INPUT = 2, NP_BYE = 3 };
@@ -1477,7 +1477,32 @@ static void np_step(uint64_t n) {
 static uint64_t dg_t = 10000000000ull, dg_prev;
 static pid_t dg_main;
 static int dg_is_main(void) { return !dg_main || (pid_t)syscall(SYS_gettid) == dg_main; }
+/* Démarrage (avant la première image) : beaucoup de jeux amorcent leur hasard avec l'heure à ce
+ * moment-là (KOF 98 : srand(GetTickCount())). Elle dépendait du chargement de chaque console (Sleep
+ * des boucles qui attendent les fichiers) : on se connecte dès la première lecture de l'heure, puis
+ * l'heure du jeu reste figée sur une valeur tirée de la graine commune jusqu'à la première image.
+ * Garde-fou : un jeu qui attendrait que le temps passe avant sa première image retrouve, au bout de
+ * 30 s, une heure qui avance avec ses Sleep. */
+static int dg_boot = 1, dg_boot_stall;
+static uint64_t dg_boot_t0;
+static pthread_once_t dg_boot_once = PTHREAD_ONCE_INIT;
+static void dg_boot_base(void) {
+    pthread_once(&np_once, np_connect);
+    if (np_state != 1) { dg_boot = 0; return; } /* hors ligne */
+    if (np_goketsuji) { dg_boot = 0; return; } /* attend 1 ms par 1 ms au chargement ; hasard synchronisé à part */
+    __atomic_store_n(&dg_t, 10000000000ull + (uint64_t)(np_seed % 997u) * 1000000000ull + (uint64_t)(np_seed >> 22) * 1000000ull, __ATOMIC_RELAXED);
+    dg_boot_t0 = np_now();
+}
+static uint64_t np_boot_ns(void) {
+    pthread_once(&dg_boot_once, dg_boot_base);
+    if (dg_boot && !dg_boot_stall && np_now() - dg_boot_t0 > 30000000000ull) {
+        dg_boot_stall = 1;
+        fprintf(stderr, "[x2-net] démarrage long : l'heure du jeu avance de nouveau (hasard du démarrage peut-être différent)\n");
+    }
+    return __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
+}
 static uint64_t np_det_ns(void) {
+    if (__atomic_load_n(&dg_boot, __ATOMIC_RELAXED)) return np_boot_ns();
     if (dg_is_main()) { /* vers la fin d'image prévue par grands pas, puis 50 µs */
         uint64_t t = __atomic_load_n(&dg_t, __ATOMIC_RELAXED), nb = dg_prev + 16666667ull;
         uint64_t step = t < nb && (nb - t) / 4 > 50000 ? (nb - t) / 4 : 50000;
@@ -1487,7 +1512,7 @@ static uint64_t np_det_ns(void) {
 }
 static void np_sleep(void *cpu) { /* remplace Sleep (k32_sync.c : do_sleep) */
     uint32_t ms = rd32(((CpuHead *)cpu)->esp + 4);
-    if (dg_is_main()) __atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED);
+    if (dg_is_main() && (!__atomic_load_n(&dg_boot, __ATOMIC_RELAXED) || dg_boot_stall)) __atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED);
     if (np_fast) { sched_yield(); return; } /* spectateur qui rattrape le direct : sans attendre */
     if (!ms) { sched_yield(); return; }
     while (ms) {
@@ -1507,6 +1532,7 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
         /* à la connexion (première image), les deux consoles repartent de la même heure : avant, elle
          * dépendait du chargement de chacune (Sleep pendant le démarrage), 13 s ici, 18 s là-bas, et le
          * jeu en tirait un hasard différent (adversaire, stage). 1 h : au-delà de tout démarrage. */
+        __atomic_store_n(&dg_boot, 0, __ATOMIC_RELAXED);
         static int dg_synced;
         if (!dg_synced && np_state == 1) {
             dg_synced = 1;

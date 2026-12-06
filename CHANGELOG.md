@@ -7,6 +7,18 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.3 - 2026-12-06 (nnnns75)
+
+- **En ligne, même stage sur KOF 98 UM, KOF 2002 UM, Vampire Savior**, et entre Linux et Windows.
+  Ces jeux amorcent leur hasard au démarrage avec l'heure (KOF 98 : srand(GetTickCount())), qui
+  dépendait du temps de chargement de chaque console. Les consoles se connectent maintenant dès la
+  première lecture de l'heure, et l'heure du jeu reste figée pendant le chargement sur une valeur
+  tirée de la graine commune (garde-fou : elle repart au bout de 30 s). Gouketsuji garde l'ancien
+  démarrage (il attend milliseconde par milliseconde ; son hasard est synchronisé à part).
+- Protocole réseau en version 2 : une 0.9.2 et une 0.9.3 ne se connectent pas ensemble (message dans
+  le jeu) ; les deux joueurs doivent avoir la 0.9.3.
+- Pas encore réglé : Street Fighter III 3rd Strike.
+
 ## 0.9.2 - 2026-12-06 (nnnns75)
 
 - **En ligne, même stage et même hasard des deux côtés** dans plus de jeux : à la connexion, l'heure
