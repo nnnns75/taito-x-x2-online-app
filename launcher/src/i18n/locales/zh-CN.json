@@ -406,6 +406,8 @@
     "decline": "Decline",
     "accept": "Accept",
     "myPing": "你到大厅的延迟：",
+    "inMatchOn": "In a match · {{game}}",
+    "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "延迟：",
     "liveTitle_one": "{{count}} live match",

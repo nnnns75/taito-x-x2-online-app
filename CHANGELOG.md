@@ -17,6 +17,8 @@ games are recompiled on your computer from your own files.
   démarrage (il attend milliseconde par milliseconde ; son hasard est synchronisé à part).
 - Protocole réseau en version 2 : une 0.9.2 et une 0.9.3 ne se connectent pas ensemble (message dans
   le jeu) ; les deux joueurs doivent avoir la 0.9.3.
+- Lobby, liste des joueurs : « En match · jeu en cours » (le jeu annoncé par l'hôte du match) ; la ligne
+  du dessous devient « Meilleur rang : ... (jeu) » : on la prenait pour le jeu du match.
 - Pas encore réglé : Street Fighter III 3rd Strike.
 
 ## 0.9.2 - 2026-12-06 (nnnns75)

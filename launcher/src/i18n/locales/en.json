@@ -408,6 +408,8 @@
     "decline": "Decline",
     "accept": "Accept",
     "myPing": "Your ping to the lobby:",
+    "inMatchOn": "In a match · {{game}}",
+    "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "Ping:",
     "liveTitle_one": "{{count}} live match",

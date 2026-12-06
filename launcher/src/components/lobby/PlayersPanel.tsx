@@ -21,7 +21,14 @@ export function Ping({ ms }: { ms: number | null | undefined }) {
 export function PlayersPanel() {
   const { t } = useTranslation();
   const me = useLobby((s) => s.me?.pseudo);
-  const players = useLobby((s) => s.players).filter((p) => p.pseudo !== me);
+  const everyone = useLobby((s) => s.players);
+  const players = everyone.filter((p) => p.pseudo !== me);
+  const myMatch = useLobby((s) => s.match);
+  // the game of a match in progress: the host announces it (watch), its opponent is named there
+  const playing = (pseudo: string) =>
+    everyone.find((o) => o.pseudo === pseudo)?.watch?.game ??
+    everyone.find((o) => o.watch?.opponent === pseudo)?.watch?.game ??
+    (myMatch && myMatch.opponent.pseudo === pseudo ? myMatch.game : undefined);
   const openProfile = useLobby((s) => s.openProfile);
   const myPing = useLobby((s) => s.ping);
   const { data } = useAppState();
@@ -40,12 +47,14 @@ export function PlayersPanel() {
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{p.pseudo}</span>
                   <span className="text-xs">
-                    <span className={p.status === "match" ? "text-amber" : "text-lime"}>{p.status === "match" ? t("lobby.inMatch") : t("lobby.available")}</span>
+                    <span className={p.status === "match" ? "text-amber" : "text-lime"}>
+                      {p.status !== "match" ? t("lobby.available") : playing(p.pseudo) ? t("lobby.inMatchOn", { game: gameTitle(data, playing(p.pseudo)!) }) : t("lobby.inMatch")}
+                    </span>
                     {p.ping != null && <span className="text-muted-foreground"> · <Ping ms={p.ping} /></span>}
                   </span>
                   {/* rank: the best one over the games played, Beginner before any match */}
                   <span className="block truncate text-xs text-muted-foreground">
-                    {p.best ? t("lobby.rankOn", { rank: RANK_NAMES[p.best.rank], game: gameTitle(data, p.best.game) }) : RANK_NAMES[0]}
+                    {p.best ? t("lobby.bestRankOn", { rank: RANK_NAMES[p.best.rank], game: gameTitle(data, p.best.game) }) : RANK_NAMES[0]}
                   </span>
                 </span>
                 <RankEmblem rank={p.best?.rank ?? 0} width={96} className="ml-auto" />
