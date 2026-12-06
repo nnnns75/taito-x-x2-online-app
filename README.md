@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="launcher/icon/app-1024.png" width="160" alt="Taito Type X / X2 Online">
+  <img src="launcher/src-tauri/icons/icon.png" width="180" alt="Taito Type X / X2 Online : logo Game Taito Station">
 </p>
 
 <h1 align="center">Taito Type X / X2 Online</h1>
