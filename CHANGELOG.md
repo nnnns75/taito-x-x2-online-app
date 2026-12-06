@@ -19,6 +19,9 @@ games are recompiled on your computer from your own files.
   ajouté à chaque jeu par le launcher).
 - Pseudos, rangs et avatars pendant un match : dans les bandes noires à gauche et à droite des jeux
   4:3, aussi sur l'écran du Deck (colonne étroite), pour ne plus gêner l'image.
+- **Mise à jour en un clic** : « Installer et redémarrer » télécharge la version depuis les Releases
+  du projet, vérifie son SHA-256, remplace les fichiers (bibliothèque, réglages et replays gardés) et
+  redémarre. Depuis la 0.9, cette mise à jour-ci se fait encore à la main.
 - Bibliothèque triée par ordre alphabétique.
 - Liens et dossiers : s'ouvrent de nouveau depuis l'AppImage (navigateur flatpak du Deck).
 - Compatible en ligne avec la 0.9 (mêmes échanges réseau pour jouer).

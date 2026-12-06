@@ -7,6 +7,7 @@ pub mod art;
 pub mod config;
 pub mod device;
 pub mod external;
+pub mod selfupdate;
 pub mod games;
 pub mod kit;
 pub mod native;
@@ -649,6 +650,7 @@ fn stop(state: State<AppState>) -> Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    selfupdate::startup();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -704,6 +706,7 @@ pub fn run() {
             send_export,
             updates::check_release,
             updates::open_release,
+            selfupdate::install_update,
             allow_all_files
         ])
         .on_window_event(|window, event| {

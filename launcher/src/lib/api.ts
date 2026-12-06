@@ -51,6 +51,7 @@ export const api = {
   /** The newest launcher release on GitHub, or null when there is none. */
   checkRelease: () => call<ReleaseInfo | null>("check_release"),
   openRelease: (tag: string) => call<void>("open_release", { tag }),
+  installUpdate: (tag: string) => call<void>("install_update", { tag }),
   /** Android devices adb sees, or adb: false without adb. */
   listDevices: () => call<DeviceList>("list_devices"),
   /** The last export of a target to a device: "app" (installed) or "core" (copied for RetroArch). */

@@ -3,6 +3,7 @@
 //! Steam Deck's Firefox is a flatpak) load the AppImage's older OpenSSL and stop at once, so no
 //! link opened. Here it gets the environment back without the AppImage's paths.
 
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
@@ -10,7 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 /// `program`, with the variables the AppImage set removed (PATH and XDG_DATA_DIRS keep their
 /// entries outside the AppImage); None when not running from an AppImage.
 #[cfg(target_os = "linux")]
-fn outside_command(program: &str) -> Option<Command> {
+pub(crate) fn outside_command(program: &str) -> Option<Command> {
     let appdir = std::env::var("APPDIR").ok().filter(|d| !d.is_empty())?;
     let mut cmd = Command::new(program);
     for (key, value) in std::env::vars_os() {

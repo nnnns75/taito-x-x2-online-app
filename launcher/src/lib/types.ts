@@ -28,7 +28,9 @@ export interface JobEvent {
   game?: string; tool?: string; done?: number; total?: number; message?: string; result?: unknown;
 }
 /** A launcher release on GitHub (updates.rs). */
-export interface ReleaseInfo { version: string; tag: string; newer: boolean; notes: string }
+export interface ReleaseInfo { version: string; tag: string; newer: boolean; notes: string; installable?: boolean }
+/** install_update's progress (event "update-progress") */
+export interface UpdateProgress { step: "download" | "unpack" | "install" | "restart"; done?: number; total?: number }
 /** An Android device adb sees (device.rs); state "device" when usable. */
 export interface Device { serial: string; model: string; state: string }
 export interface DeviceList { adb: boolean; devices: Device[] }

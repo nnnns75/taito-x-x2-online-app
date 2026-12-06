@@ -85,9 +85,10 @@ export async function mockInvoke(cmd: string, args?: Record<string, unknown>): P
   if (cmd === "list_devices") return { adb: true, devices: [{ serial: "R8YL10WF7EZ", model: "SM X130", state: "device" }, { serial: "192.168.1.20:5555", model: "192.168.1.20:5555", state: "unauthorized" }] };
   if (cmd === "send_export") return new Promise((done) => setTimeout(() => done(args?.target === "android-packs" ? "packs" : "core"), 1200));
   // ?update in the preview: a newer release, with notes that must not render HTML or images
+  if (cmd === "install_update") return new Promise((_, fail) => setTimeout(() => fail("preview: nothing to install"), 1500));
   if (cmd === "check_release")
     return new URLSearchParams(window.location.search).has("update")
-      ? { version: "0.2.0", tag: "v0.2.0", newer: true, notes: "## What's new\n\n- Switch games in RetroArch without restarting it.\n- **Linux** reports welcome.\n\n<script>window.untrusted = true</script>\n![remote](https://example.com/x.png)" }
+      ? { version: "0.2.0", tag: "v0.2.0", newer: true, installable: true, notes: "## What's new\n\n- Switch games in RetroArch without restarting it.\n- **Linux** reports welcome.\n\n<script>window.untrusted = true</script>\n![remote](https://example.com/x.png)" }
       : { version: "0.1.0", tag: "v0.1.0", newer: false, notes: "" };
   if (cmd === "save_game_settings") {
     const g = state.games.find((x) => x.id === args?.id);

@@ -1,6 +1,6 @@
 //! New launcher releases on GitHub (only the owner's repository, nnnns75/taito-x-x2-online-app): a release build looks at the latest stable release; a
-//! release-candidate build at every recent release, candidates included. Nothing is downloaded:
-//! the launcher shows the notes and opens the release page.
+//! release-candidate build at every recent release, candidates included. The launcher shows the
+//! notes, opens the release page, or installs the release (selfupdate.rs).
 use reqwest::StatusCode;
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ struct GithubRelease {
     prerelease: bool,
     #[serde(default)]
     body: Option<String>,
+    #[serde(default)]
+    assets: Vec<crate::selfupdate::Asset>,
 }
 
 #[derive(Debug, Serialize)]
@@ -27,6 +29,8 @@ pub struct ReleaseInfo {
     tag: String,
     newer: bool,
     notes: String,
+    /// the release has a package for this system: « Installer et redémarrer » can install it
+    installable: bool,
 }
 
 /// The installed launcher's version: the tag a release build was made from (`X2_RELEASE_TAG`, set
@@ -37,6 +41,10 @@ pub fn installed_version() -> &'static str {
         .map(|tag| tag.strip_prefix('v').unwrap_or(tag))
         .filter(|v| Version::parse(v).is_ok())
         .unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+fn installable(assets: &[crate::selfupdate::Asset]) -> bool {
+    !cfg!(target_os = "android") && crate::selfupdate::platform_asset(assets).is_some()
 }
 
 fn is_candidate(installed: &str) -> bool {
@@ -67,6 +75,7 @@ fn decode_latest(status: StatusCode, body: &[u8], current: &str) -> Result<Optio
     Ok(Some(ReleaseInfo {
         newer: version.cmp_precedence(&installed) == Ordering::Greater,
         version: version.to_string(),
+        installable: installable(&release.assets),
         tag: release.tag_name,
         notes: release.body.unwrap_or_default(),
     }))
@@ -87,6 +96,7 @@ fn decode_list(status: StatusCode, body: &[u8], current: &str) -> Result<Option<
     Ok(newest.map(|(version, r)| ReleaseInfo {
         newer: version.cmp_precedence(&installed) == Ordering::Greater,
         version: version.to_string(),
+        installable: installable(&r.assets),
         tag: r.tag_name,
         notes: r.body.unwrap_or_default(),
     }))

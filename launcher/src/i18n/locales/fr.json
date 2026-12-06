@@ -320,7 +320,7 @@
   "updates": {
     "title": "Mises à jour",
     "automatic": "Rechercher les nouvelles versions",
-    "automaticText": "Interroge GitHub au lancement puis toutes les six heures. Vous installez vous-même les téléchargements.",
+    "automaticText": "Interroge GitHub au lancement puis toutes les six heures ; une nouvelle version s'installe en un clic.",
     "installed": "Installée : {{version}}",
     "checkNow": "Vérifier maintenant",
     "checking": "Vérification…",
@@ -333,6 +333,14 @@
     "notes": "Nouveautés",
     "dismiss": "Ignorer",
     "close": "Fermer",
+    "install": "Installer et redémarrer",
+    "installHint": "Lisez les nouveautés, puis installez-la : le launcher la télécharge, remplace ses fichiers (votre bibliothèque, vos réglages et vos replays sont gardés) et redémarre.",
+    "preparing": "Préparation…",
+    "downloading": "Téléchargement : {{done}} / {{total}} Mo ({{pct}} %)",
+    "unpacking": "Décompression…",
+    "installing": "Installation…",
+    "restarting": "Redémarrage…",
+    "installFailed": "L'installation a échoué : {{error}}. Vous pouvez la télécharger depuis la page de la version.",
     "viewRelease": "Page de la version",
     "noNotes": "Cette version n'a pas de notes.",
     "openFailed": "Impossible d'ouvrir la page de la version."
