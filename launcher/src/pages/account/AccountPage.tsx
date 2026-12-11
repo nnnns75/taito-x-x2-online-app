@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader, Section } from "@/components/common";
 import { LiveMatches, PlayersPanel } from "@/components/lobby";
 import { Button } from "@/components/ui";
+import { CastSetting } from "@/pages/account/CastSetting";
 import { DirectMatch } from "@/pages/account/DirectMatch";
 import { LoginForm } from "@/pages/account/LoginForm";
 import { ProfileView } from "@/pages/account/ProfileView";
@@ -15,8 +16,10 @@ const known = (r: string): r is Reason => (REASONS as readonly string[]).include
 /** The online page: the account (log in, avatar, ranks and results per game) and the players online. */
 export function AccountPage() {
   const { t } = useTranslation();
-  const { conn, reason, me, viewing, profiles, openProfile, reconnect } = useLobby();
-  const other = viewing && viewing !== me?.pseudo ? profiles[viewing] : null;
+  const { conn, reason, me: profile, veil, viewing, profiles, openProfile, reconnect } = useLobby();
+  // While the sign-in sweep plays, the page stays the login form until the sweep turns it.
+  const me = veil ? null : profile;
+  const other = viewing && viewing !== profile?.pseudo ? profiles[viewing] : null;
   const status = conn === "online" ? t("account.connected") : conn === "connecting" ? t("account.connecting") : known(reason) ? t(`account.${reason}`) : reason;
   return (
     <>
@@ -54,6 +57,7 @@ export function AccountPage() {
           )}
         </div>
       </div>
+      {me && !other && <CastSetting />}
       {!other && <DirectMatch />}
     </>
   );

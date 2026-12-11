@@ -410,13 +410,17 @@
     "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "延迟：",
-    "liveTitle_one": "{{count}} live match",
-    "liveTitle_other": "{{count}} live matches",
-    "liveHint": "Watch a match in progress: the game catches up (fast-forward), then follows the match 1 to 2 seconds behind. The match is saved in your replays.",
+    "liveTitle_one": "{{count}} 场直播",
+    "liveTitle_other": "{{count}} 场直播",
+    "liveHint": "观看进行中的游戏：先快进追上直播，然后以 1 至 2 秒的延迟跟随。对战会保存到你的回放中。",
     "versus": "vs",
     "watch": "Watch",
     "watching": "Watching",
-    "watchNoGame": "game missing or not compiled here yet"
+    "watchNoGame": "game missing or not compiled here yet",
+    "castTitle": "直播",
+    "castLabel": "直播我的单人游戏",
+    "castText": "登录状态下独自游玩时，其他玩家可以在大厅实时观看你的游戏。对原生移植版无效。",
+    "soloPlaying": "单人游戏中"
   },
   "direct": {
     "title": "Direct IP match (experimental)",

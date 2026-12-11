@@ -106,7 +106,52 @@ extern uint8_t *x2_mem __attribute__((weak)); /* exporté par x2-player : mémoi
 static HostFn real_create;
 
 static uint32_t rd32(uint32_t a) { uint32_t v; memcpy(&v, x2_mem + a, 4); return v; }
+#include <stdlib.h>
+#include <stdio.h>
 static uint16_t rd16(uint32_t a) { uint16_t v; memcpy(&v, x2_mem + a, 2); return v; }
+
+/* débogage : empreinte des sections modifiables du jeu (X2NET_MEMHASH=n : toutes les n images) */
+static uint32_t mh_hash(uint32_t a, uint32_t n) { uint32_t h = 2166136261u; for (uint32_t i = 0; i < n; i += 4) h = (h ^ rd32(a + i)) * 16777619u; return h; }
+static void mh_frame(uint64_t f) {
+    static uint32_t wa = 1, wv = 0xdeadbeef;
+    if (wa == 1) wa = getenv("X2NET_WATCH") ? (uint32_t)strtoul(getenv("X2NET_WATCH"), NULL, 16) : 0;
+    if (wa && rd32(wa) != wv) {
+        wv = rd32(wa); fprintf(stderr, "[x2-mem] image %llu : %x = %x\n", (unsigned long long)f, wa, wv);
+        /* arbre std::map (tête à wa-4) : clé et valeur de chaque nœud */
+        uint32_t head = rd32(wa - 4), q[32]; int nq = 0, k = 0;
+        if (head && rd32(head + 4) != head) q[nq++] = rd32(head + 4);
+        while (k < nq && k < 32) {
+            uint32_t n = q[k++];
+            fprintf(stderr, "[x2-mem]   nœud %x : %08x %08x %08x %08x %08x %08x\n", n, rd32(n + 12), rd32(n + 16), rd32(n + 20), rd32(n + 24), rd32(n + 28), rd32(n + 32));
+            for (int j = 0; j < 9; j += 8) { uint32_t c = rd32(n + j); if (c && c != head && nq < 32) q[nq++] = c; }
+        }
+    }
+    static int every = -1;
+    if (every < 0) every = getenv("X2NET_MEMHASH") ? atoi(getenv("X2NET_MEMHASH")) : 0;
+    if (every <= 0 || f % (uint64_t)every) return;
+    uint32_t base = 0x400000, pe = base + rd32(base + 0x3C);
+    unsigned ns = rd16(pe + 6), opt = rd16(pe + 20);
+    uint32_t sec = pe + 24 + opt, tot = 0;
+    char line[512]; int o = 0;
+    for (unsigned i = 0; i < ns && i < 16; i++, sec += 40) {
+        uint32_t ch = rd32(sec + 36), va = rd32(sec + 12), vs = rd32(sec + 8);
+        if (!(ch & 0x80000000u)) continue;
+        uint32_t h = mh_hash(base + va, vs & ~3u); tot ^= h;
+        o += snprintf(line + o, sizeof line - o, " %x:%08x", va, h);
+    }
+    fprintf(stderr, "[x2-mem] image %llu : %08x |%s\n", (unsigned long long)f, tot, line);
+    const char *dv = getenv("X2NET_MEMDUMP");
+    if (dv && f == (uint64_t)atoll(dv)) {
+        const char *dp = getenv("X2NET_MEMDUMP_PATH");
+        FILE *d = fopen(dp && *dp ? dp : "memdump-lin.bin", "wb");
+        sec = pe + 24 + opt;
+        for (unsigned i = 0; i < ns && i < 16; i++, sec += 40) {
+            if (!(rd32(sec + 36) & 0x80000000u)) continue;
+            if (d) fwrite(x2_mem + base + rd32(sec + 12), 1, rd32(sec + 8), d);
+        }
+        if (d) fclose(d);
+    }
+}
 
 static void create_rounded(void *cpu) {
     uint32_t esp = ((CpuHead *)cpu)->esp;
@@ -749,7 +794,7 @@ static void hook_detclock(void) {
 #include <sys/syscall.h>
 
 #define NP_MAGIC 0x504e3258u /* "X2NP" */
-#define NP_VER 2 /* 2 : horloge du démarrage figée sur la graine commune (0.9.3) */
+#define NP_VER 3 /* 2 : horloge du démarrage figée sur la graine commune (0.9.3) ; 3 : fils, maths, sons et vidéos déterministes (0.9.4) */
 #define NP_RING 4096
 #define NP_CHK 120 /* images entre deux contrôles */
 enum { NP_HELLO = 1, NP_INPUT = 2, NP_BYE = 3 };
@@ -779,6 +824,8 @@ typedef struct { uint32_t magic, ver, np_ver, game, seed, cfg, delay, side, goke
 typedef struct { uint32_t n, a, b; } RpRec;
 static int np_replay;  /* X2NET_MODE=replay */
 static int np_watch;   /* X2NET_MODE=watch : spectateur */
+static int np_solo;    /* X2NET_MODE=solo : partie locale diffusée (les deux joueurs sur cette console, spectateurs seulement) */
+static uint32_t np_solo_b; /* solo : boutons du joueur 2 local */
 static volatile int np_fast; /* spectateur en rattrapage : Sleep ne dort pas */
 static FILE *rp_out, *rp_in;
 static RpRec rp_next;
@@ -841,6 +888,11 @@ static void jvs_write_state(uint8_t sys, uint16_t p1, uint16_t p2, bool c1, bool
     pthread_mutex_unlock(np_jvs_lock);
 }
 static void np_jvs_set(uint8_t sys, uint16_t p1, uint16_t p2, bool c1, bool c2) {
+    if (net_on && np_state < 2 && np_solo) { /* solo diffusé : les deux joueurs de cette console */
+        np_local_now = (uint32_t)p1 | (uint32_t)c1 << 16 | (uint32_t)sys << 24;
+        np_solo_b = (uint32_t)p2 | (uint32_t)c2 << 16 | (uint32_t)sys << 24;
+        return;
+    }
     if (net_on && np_state < 2) { /* boutons du joueur local, quelle que soit sa manette */
         np_local_now = (uint32_t)(p1 | p2) | (uint32_t)(c1 || c2) << 16 | (uint32_t)sys << 24;
         return;
@@ -984,7 +1036,7 @@ static void np_ident(void) { /* x2_game n'est rempli qu'au chargement du jeu */
     np_game = 2166136261u;
     for (const char *s = id ? id : ""; *s; s++) np_game = (np_game ^ (uint8_t)*s) * 16777619u;
     np_goketsuji = id && !strcmp(id, "goketsuji"); /* même exécutable (taille + point d'entrée) */
-    if (!np_replay && !np_watch) rk_init(id); /* replay, spectateur : rien à classer */
+    if (!np_replay && !np_watch && !np_solo) rk_init(id); /* replay, spectateur : rien à classer */
     /* le nombre de fonctions trouvées dépend de la version du launcher (Gouketsuji : 20749 en 0.7.6,
        20899 ensuite) et pas du jeu : valeur fixe, pour rester compatible avec le correctif Windows 0.7.6 */
     (void)nfuncs;
@@ -1395,6 +1447,15 @@ static void np_connect(void) {
     pthread_t t;
     if (pthread_create(&t, NULL, np_rx, NULL)) { np_state = 2; return; }
     pthread_detach(t);
+    if (np_solo) { /* personne à attendre : les spectateurs arrivent quand ils veulent */
+        pthread_mutex_lock(&np_lock);
+        np_state = 1;
+        np_connected_at = np_last_rx = np_now();
+        fprintf(stderr, "[x2-net] partie diffusée (solo), graine %08x\n", np_seed);
+        rp_start_rec();
+        pthread_mutex_unlock(&np_lock);
+        return;
+    }
     fprintf(stderr, "[x2-net] %s, en attente de l'autre joueur...\n", np_side == 1 ? "hôte (joueur 1)" : "invité (joueur 2)");
     uint64_t t0 = np_now();
     pthread_mutex_lock(&np_lock);
@@ -1424,6 +1485,17 @@ static void np_step(uint64_t n) {
     if (np_state != 1) return;
     if (np_replay) { rp_step(n); return; }
     if (np_watch) { sw_step(n); return; }
+    if (np_solo) { /* solo diffusé : boutons de l'image elle-même, rien à attendre */
+        uint32_t a = np_local_now, b = np_solo_b;
+        mh_frame(n);
+        rp_write(n, a, b);
+        pthread_mutex_lock(&np_lock);
+        hist_add(n, a, b);
+        sp_host_frame();
+        pthread_mutex_unlock(&np_lock);
+        jvs_write_state((uint8_t)((a | b) >> 24), (uint16_t)a, (uint16_t)b, (a >> 16) & 1, (b >> 16) & 1);
+        return;
+    }
     pthread_mutex_lock(&np_lock);
     while (np_lnext <= n + np_delay) {
         np_local[np_lnext % NP_RING] = np_lnext < np_delay ? 0 : np_local_now;
@@ -1436,6 +1508,7 @@ static void np_step(uint64_t n) {
         if (getenv("X2NET_LOG")) fprintf(stderr, "[x2-net] hasard image %llu : %08x\n", (unsigned long long)n, np_chk_l[k].h);
         np_compare((uint32_t)n);
     }
+    mh_frame(n);
     np_send_inputs();
     rk_frame(n);
     uint64_t last = np_now(), resent = last;
@@ -1501,26 +1574,332 @@ static uint64_t np_boot_ns(void) {
     }
     return __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
 }
+/* Image bloquée (KOF 2002 UM, « How to play » vers l'image 940 : la boucle principale attend un
+ * autre fil qui attend, par Sleep(1), que l'heure avance ; en ligne elle n'avançait qu'avec la
+ * boucle principale) : sans image depuis 250 ms (hors attente du réseau), les Sleep des autres fils
+ * font avancer l'heure du jeu de leur durée. Le fil qui attend une heure donnée en sort au même
+ * point sur les deux consoles. */
+static uint64_t dg_frame_real;
+static int vs_main_waiting; /* le fil principal attend qu'un fil secondaire finisse son tour */
+static int vs_main_blocked; /* ... est dans une attente du jeu (WaitFor…, section occupée) */
+static int vs_on;
+static void *vs_main_t; /* X2Thread du fil principal (vu à ses attentes et Sleep) */
+/* le fil principal lit un fichier (chargement de Chaos Code, lent sur une console) : il travaille,
+   ce n'est pas une image bloquée. Vampire Savior, au démarrage, tourne sur PeekMessage en attendant
+   un fil endormi : là, il faut libérer les fils. */
+static int dg_main_reading(void) {
+    void *t = __atomic_load_n(&vs_main_t, __ATOMIC_RELAXED);
+    if (!t) return 0;
+    const char *fn = NULL;
+    memcpy(&fn, (char *)t + 392, sizeof fn); /* X2Cpu.host_fn */
+    return fn && (strcasestr(fn, "read") || strcasestr(fn, "file") || strcasestr(fn, "open") || strcasestr(fn, "seek"));
+}
+static int dg_stalled(void) {
+    if (__atomic_load_n(&vs_on, __ATOMIC_RELAXED) && !__atomic_load_n(&vs_main_blocked, __ATOMIC_RELAXED) && dg_main_reading()) return 0;
+    uint64_t fr = __atomic_load_n(&dg_frame_real, __ATOMIC_RELAXED);
+    /* pas pendant qu'un fil secondaire travaille à son tour (chargement de Chaos Code : sinon les
+       autres fils, libérés, avançaient l'heure du jeu en temps réel) */
+    return fr && !np_waiting_since && !__atomic_load_n(&vs_main_waiting, __ATOMIC_RELAXED) && !__atomic_load_n(&dg_boot, __ATOMIC_RELAXED) && np_now() > fr + 250000000ull;
+}
+/* Fils secondaires à l'heure du jeu. Vampire Savior : un fil fait Sleep(5) puis lance 8 fonctions
+ * du jeu, un autre (réserve de travail) se suspend et attend que le fil principal le relance ; en
+ * temps réel, selon la vitesse de la machine (chargements), leurs passages tombaient à d'autres
+ * moments de l'image et les deux consoles divergeaient (stage différent Deck/Windows). En ligne,
+ * après la première image, un fil secondaire ne tourne que quand le fil principal lui passe la main,
+ * à des points fixes (ses lectures de l'heure, ses Sleep, ses attentes, la fin d'image) : un fil à la
+ * fois, d'abord ceux qui peuvent repartir (par numéro de fil), puis ceux dont le Sleep, compté en
+ * heure du jeu, est écoulé (par réveil puis numéro), chacun jusqu'à ce qu'il s'arrête de nouveau
+ * (Sleep, attente, section critique occupée, suspension, fin). Le moteur (x2_sched_block) signale
+ * ces arrêts ; un moteur plus ancien : les Sleep seulement. Garde-fous : un fil qui ne s'arrête pas
+ * en 5 s (20 s s'il travaille) repart en temps réel jusqu'à son arrêt suivant (après 20 fois, définitivement) ; une boucle
+ * de 16 M tours sans arrêt rend la main ; l'image bloquée (plus de 250 ms sans image hors attente du réseau)
+ * libère les fils en attente. X2NET_VS=0 : désactivé. */
+enum { VS_FREE, VS_ASLEEP, VS_RUN, VS_LOOSE, VS_OUT, VS_BLOCKED, VS_READY, VS_PRESLEEP };
+typedef struct { void *t; long tid; uint32_t key, ms; int state, misses, runs; uint32_t loops; uint64_t wake, base, run_t0; pthread_cond_t cv; } VsSlot;
+static VsSlot vs[64];
+static int vs_n;
+static uint64_t vs_t_on; /* heure du jeu au départ (fin de la première image) */
+static pthread_mutex_t vs_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t vs_main_cv = PTHREAD_COND_INITIALIZER;
+static bool (*vs_ready_fn)(void *t); /* x2_sched_ready du moteur, s'il l'a */
+static int vs_hooked; /* réseau en place : les Sleep des fils sont suivis */
+static int dg_stalled(void);
+static void vs_deadline(struct timespec *d, long ms) {
+    clock_gettime(CLOCK_REALTIME, d);
+    d->tv_nsec += ms * 1000000L;
+    while (d->tv_nsec >= 1000000000L) d->tv_sec++, d->tv_nsec -= 1000000000L;
+}
+static _Thread_local VsSlot *vs_self; /* la case du fil (points de boucle, sans verrou) */
+static VsSlot *vs_slot(void *t) { /* sous vs_mu ; t : le X2Thread (son X2Cpu en tête) */
+    VsSlot *f = NULL;
+    for (int i = 0; i < vs_n; i++) {
+        if (vs[i].t == t) return &vs[i];
+        if (!vs[i].t && !f) f = &vs[i];
+    }
+    if (!f) {
+        if (vs_n == 64) return NULL;
+        f = &vs[vs_n++];
+        pthread_cond_init(&f->cv, NULL);
+    }
+    f->t = t;
+    vs_self = f;
+    f->tid = (long)syscall(SYS_gettid); /* vs_slot est appelé par le fil lui-même */
+    memcpy(&f->key, (char *)t + 420, 4); /* X2Thread.id */
+    f->state = VS_LOOSE;
+    f->base = vs_t_on;
+    f->misses = f->runs = 0;
+    return f;
+}
+/* sous vs_mu : attend la main ; 0 si libéré (désactivé, partie finie, image bloquée) */
+static int vs_wait_turn(VsSlot *v, uint32_t ms) {
+    pthread_cond_broadcast(&vs_main_cv);
+    while (v->state != VS_RUN) {
+        struct timespec d;
+        vs_deadline(&d, 20);
+        pthread_cond_timedwait(&v->cv, &vs_mu, &d);
+        if (v->state != VS_RUN && (!vs_on || np_state != 1 || dg_stalled())) {
+            if (v->state == VS_ASLEEP && vs_on && np_state == 1) __atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED);
+            v->state = VS_LOOSE;
+            v->base = __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
+            return 0;
+        }
+    }
+    v->run_t0 = np_now();
+    v->loops = 0;
+    return 1;
+}
+/* Un fil qui tournait librement (avant le départ, ou relâché par un garde-fou) compte son Sleep à
+ * partir de l'heure où il a été laissé libre, et non de l'heure où il arrive au Sleep (qui dépend
+ * de la vitesse de la machine) : sinon Chaos Code se réveillait à l'image 7 ici, 8 là-bas, et ce
+ * décalage se reproduisait à chaque tour. Avant le départ, les Sleep sont réels mais notés : au
+ * départ, un fil endormi repart de l'heure du départ. */
+/* Sleep d'un fil secondaire : 1 fait à l'heure du jeu, 2 Sleep réel noté (avant le départ), 0 réel */
+static int vs_sleep(void *cpu, uint32_t ms) {
+    if (!vs_hooked) return 0;
+    pthread_mutex_lock(&vs_mu);
+    VsSlot *v = vs_slot(cpu);
+    if (!v || v->state == VS_OUT) { pthread_mutex_unlock(&vs_mu); return 0; }
+    uint64_t d = (uint64_t)(ms ? ms : 1) * 1000000ull;
+    if (!__atomic_load_n(&vs_on, __ATOMIC_RELAXED)) { /* avant le départ : Sleep réel, noté */
+        v->state = VS_PRESLEEP;
+        v->ms = ms ? ms : 1;
+        pthread_mutex_unlock(&vs_mu);
+        return 2;
+    }
+    v->wake = (v->state == VS_LOOSE ? v->base : __atomic_load_n(&dg_t, __ATOMIC_RELAXED)) + d;
+    v->state = VS_ASLEEP;
+    vs_wait_turn(v, ms);
+    pthread_mutex_unlock(&vs_mu);
+    return 1;
+}
+/* après un Sleep réel d'avant le départ : si le départ a eu lieu pendant, attendre son tour */
+static void vs_after_presleep(void *cpu) {
+    pthread_mutex_lock(&vs_mu);
+    VsSlot *v = vs_slot(cpu);
+    if (v && v->state == VS_ASLEEP) vs_wait_turn(v, 0);
+    else if (v && v->state == VS_PRESLEEP) v->state = VS_LOOSE;
+    pthread_mutex_unlock(&vs_mu);
+}
+/* départ (fin de la première image) : les fils endormis repartent de cette heure */
+static void vs_start(uint64_t t) {
+    pthread_mutex_lock(&vs_mu);
+    vs_t_on = t;
+    for (int i = 0; i < vs_n; i++) {
+        VsSlot *v = &vs[i];
+        v->base = t;
+        if (v->state == VS_PRESLEEP) {
+            v->state = VS_ASLEEP;
+            v->wake = t + (uint64_t)v->ms * 1000000ull;
+        }
+    }
+    __atomic_store_n(&vs_on, 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&vs_mu);
+}
+static void vs_run(uint64_t now);
+static int vs_busy(long tid);
+static void vs_main_wait(void *t);
+/* appelé par le moteur (x2_sched_block) */
+static void vs_hook(void *t, int phase) {
+    if (!__atomic_load_n(&vs_on, __ATOMIC_RELAXED)) return;
+    if (phase == 3 && dg_is_main()) return;
+    if (phase == 3) { /* point de boucle : sans verrou, sauf tous les 4096 */
+        VsSlot *v = vs_self;
+        if (!v || v->t != t || __atomic_load_n(&v->state, __ATOMIC_RELAXED) != VS_RUN || ++v->loops < 4096) return;
+    }
+    if (dg_is_main()) {
+        __atomic_store_n(&vs_main_t, t, __ATOMIC_RELAXED);
+        if (phase == 1) { /* attente du fil principal : point fixe */
+            vs_main_wait(t);
+            __atomic_store_n(&vs_main_blocked, 1, __ATOMIC_RELAXED);
+        } else if (phase == 0) __atomic_store_n(&vs_main_blocked, 0, __ATOMIC_RELAXED);
+        return;
+    }
+    pthread_mutex_lock(&vs_mu);
+    VsSlot *v = vs_slot(t);
+    if (v && v->state != VS_OUT) switch (phase) {
+    case 1: /* s'arrête peut-être */
+        v->state = VS_BLOCKED;
+        pthread_cond_broadcast(&vs_main_cv);
+        break;
+    case 0: /* repart : attend la main */
+        v->state = VS_READY;
+        vs_wait_turn(v, 0);
+        break;
+    case 2: /* fin du fil */
+        v->state = VS_FREE;
+        v->t = NULL;
+        pthread_cond_broadcast(&vs_main_cv);
+        break;
+    case 3: /* boucle sans arrêt (attente active) : rend la main tous les 4096 points de boucle
+               (16 M tours, compte qui ne dépend pas de la vitesse de la machine) */
+        if (v->state == VS_RUN && v->loops >= 4096) {
+            static int said;
+            if (said++ < 3) fprintf(stderr, "[x2-net] fil %u : boucle longue, rend la main\n", v->key);
+            v->state = VS_READY;
+            vs_wait_turn(v, 0);
+        }
+        break;
+    }
+    pthread_mutex_unlock(&vs_mu);
+}
+/* fil principal, à un point fixe : passe la main, un fil à la fois */
+static void vs_run(uint64_t now) {
+    if (!__atomic_load_n(&vs_on, __ATOMIC_RELAXED) || !vs_n) return;
+    pthread_mutex_lock(&vs_mu);
+    for (;;) {
+        /* un fil arrêté que rien ne retient plus repart à l'instant : l'attendre (200 ms au plus) */
+        if (vs_ready_fn) {
+            uint64_t t0 = np_now();
+            for (int i = 0; i < vs_n; i++) {
+                VsSlot *v = &vs[i];
+                while (v->state == VS_BLOCKED && v->t && vs_ready_fn(v->t) && np_now() - t0 < 200000000ull) {
+                    struct timespec d;
+                    vs_deadline(&d, 1);
+                    pthread_cond_timedwait(&vs_main_cv, &vs_mu, &d);
+                }
+            }
+        }
+        VsSlot *b = NULL;
+        for (int i = 0; i < vs_n; i++) {
+            VsSlot *v = &vs[i];
+            if (v->state == VS_READY && v->runs < 32 && (!b || v->key < b->key)) b = v;
+        }
+        if (!b)
+            for (int i = 0; i < vs_n; i++) {
+                VsSlot *v = &vs[i];
+                if (v->state == VS_ASLEEP && v->wake <= now && (!b || v->wake < b->wake || (v->wake == b->wake && v->key < b->key))) b = v;
+            }
+        if (!b) break;
+        b->state = VS_RUN;
+        b->runs++;
+        pthread_cond_signal(&b->cv);
+        vs_main_waiting = 1;
+        /* 5 s (lecture lente sur carte SD), prolongées jusqu'à 20 s tant que le fil travaille */
+        uint64_t t0 = np_now();
+        while (b->state == VS_RUN) {
+            uint64_t e = np_now() - t0;
+            if (e >= 20000000000ull || (e >= 5000000000ull && !vs_busy(b->tid))) break;
+            struct timespec d;
+            vs_deadline(&d, 50);
+            pthread_cond_timedwait(&vs_main_cv, &vs_mu, &d);
+        }
+        vs_main_waiting = 0;
+        __atomic_store_n(&dg_frame_real, np_now(), __ATOMIC_RELAXED); /* le tour fini compte comme un progrès */
+        if (b->state == VS_RUN) {
+            b->state = VS_LOOSE;
+            if (++b->misses == 20) b->state = VS_OUT;
+            if (b->misses <= 3 || b->misses == 20)
+            {
+                const char *fn = NULL;
+                memcpy(&fn, (char *)b->t + 392, sizeof fn); /* X2Cpu.host_fn : l'import en cours */
+                fprintf(stderr, "[x2-net] fil %u : ne s'arrête pas (%d)%s ; dans %s, retour %08x\n", b->key, b->misses, b->misses == 20 ? ", reste en temps réel" : "",
+                        fn ? fn : "le jeu", rd32(((CpuHead *)b->t)->esp));
+            }
+        }
+    }
+    for (int i = 0; i < vs_n; i++) vs[i].runs = 0;
+    pthread_mutex_unlock(&vs_mu);
+}
+/* Le fil principal attend (KOF 2002 UM, « How to play » : un autre fil qui attend, par Sleep(1),
+ * que l'heure avance) : tant que son attente n'est pas satisfaite et que rien d'autre ne peut tourner,
+ * l'heure du jeu saute au réveil le plus proche, 100 ms d'heure du jeu au plus par attente. */
+static void vs_main_wait(void *t) { /* t NULL : boucle du fil principal, un seul saut */
+    uint64_t now = __atomic_load_n(&dg_t, __ATOMIC_RELAXED), lim = now + 100000000ull;
+    for (int k = 0;; k++) {
+        vs_run(now);
+        if (t ? !vs_ready_fn || vs_ready_fn(t) : k) return;
+        pthread_mutex_lock(&vs_mu);
+        uint64_t m = ~0ull;
+        for (int i = 0; i < vs_n; i++)
+            if (vs[i].state == VS_ASLEEP && vs[i].wake < m) m = vs[i].wake;
+        pthread_mutex_unlock(&vs_mu);
+        if (m > lim) return;
+        now = m;
+        uint64_t cur = __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
+        if (now > cur) __atomic_store_n(&dg_t, now, __ATOMIC_RELAXED);
+        else now = cur;
+    }
+}
+/* fil en train de travailler (R : calcul, D : disque), et non bloqué dans une attente */
+static int vs_busy1(long tid);
+static int vs_busy(long tid) { /* trois regards à 1 ms : un fil qui travaille peut attendre un instant un verrou */
+    for (int i = 0; i < 3; i++) {
+        if (vs_busy1(tid)) return 1;
+        struct timespec z = {0, 1000000};
+        nanosleep(&z, NULL);
+    }
+    return 0;
+}
+static int vs_busy1(long tid) {
+    char p[64], buf[256];
+    snprintf(p, sizeof p, "/proc/self/task/%ld/stat", tid);
+    int fd = open(p, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return 0;
+    buf[n] = 0;
+    char *e = strrchr(buf, ')');
+    return e && e[1] == ' ' && (e[2] == 'R' || e[2] == 'D');
+}
+static int vs_off(void) { static int off = -1; if (off < 0) off = getenv("X2NET_VS") && !atoi(getenv("X2NET_VS")); return off; }
+static void vs_stop(void) {
+    pthread_mutex_lock(&vs_mu);
+    vs_on = 0;
+    for (int i = 0; i < vs_n; i++) pthread_cond_signal(&vs[i].cv);
+    pthread_mutex_unlock(&vs_mu);
+}
 static uint64_t np_det_ns(void) {
     if (__atomic_load_n(&dg_boot, __ATOMIC_RELAXED)) return np_boot_ns();
     if (dg_is_main()) { /* vers la fin d'image prévue par grands pas, puis 50 µs */
         uint64_t t = __atomic_load_n(&dg_t, __ATOMIC_RELAXED), nb = dg_prev + 16666667ull;
         uint64_t step = t < nb && (nb - t) / 4 > 50000 ? (nb - t) / 4 : 50000;
-        return __atomic_add_fetch(&dg_t, step, __ATOMIC_RELAXED);
+        uint64_t v = __atomic_add_fetch(&dg_t, step, __ATOMIC_RELAXED);
+        vs_run(v);
+        return v;
     }
     return __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
 }
 static void np_sleep(void *cpu) { /* remplace Sleep (k32_sync.c : do_sleep) */
     uint32_t ms = rd32(((CpuHead *)cpu)->esp + 4);
-    if (dg_is_main() && (!__atomic_load_n(&dg_boot, __ATOMIC_RELAXED) || dg_boot_stall)) __atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED);
-    if (np_fast) { sched_yield(); return; } /* spectateur qui rattrape le direct : sans attendre */
-    if (!ms) { sched_yield(); return; }
-    while (ms) {
-        uint32_t step = ms > 50 ? 50 : ms;
-        struct timespec t = {0, (long)step * 1000000L};
-        while (nanosleep(&t, &t) && errno == EINTR) {}
-        ms -= step;
+    int pre = 0;
+    if (dg_is_main()) __atomic_store_n(&vs_main_t, cpu, __ATOMIC_RELAXED);
+    else {
+        int r = vs_sleep(cpu, ms);
+        if (r == 1) return;
+        pre = r == 2;
     }
+    if (!dg_is_main() && dg_stalled()) __atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED);
+    if (dg_is_main() && (!__atomic_load_n(&dg_boot, __ATOMIC_RELAXED) || dg_boot_stall)) vs_run(__atomic_add_fetch(&dg_t, (uint64_t)ms * 1000000ull, __ATOMIC_RELAXED));
+    if (np_fast || !ms) sched_yield(); /* spectateur qui rattrape le direct : sans attendre */
+    else
+        while (ms) {
+            uint32_t step = ms > 50 ? 50 : ms;
+            struct timespec t = {0, (long)step * 1000000L};
+            while (nanosleep(&t, &t) && errno == EINTR) {}
+            ms -= step;
+        }
+    if (pre) vs_after_presleep(cpu);
 }
 static void mw_frame(void);
 static int mw_on;
@@ -1533,6 +1912,7 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
          * dépendait du chargement de chacune (Sleep pendant le démarrage), 13 s ici, 18 s là-bas, et le
          * jeu en tirait un hasard différent (adversaire, stage). 1 h : au-delà de tout démarrage. */
         __atomic_store_n(&dg_boot, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&dg_frame_real, np_now(), __ATOMIC_RELAXED);
         static int dg_synced;
         if (!dg_synced && np_state == 1) {
             dg_synced = 1;
@@ -1547,6 +1927,9 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
         if (t < dg_prev + 16666667ull) t = dg_prev + 16666667ull;
         __atomic_store_n(&dg_t, t, __ATOMIC_RELAXED);
         dg_prev = t;
+        if (np_state == 1 && !vs_on && vs_hooked) vs_start(t);
+        else if (np_state != 1 && vs_on) vs_stop();
+        if (vs_on) vs_run(t);
         return;
     }
     static int on = -1;
@@ -1681,8 +2064,13 @@ static void rk_save(void) {
     rename(tmp, path);
 }
 static void rk_auto_pick(const char *id);
+static int rk_shmup(const char *id) {
+    static const char *const S[] = {"ikaruga", "akaikatana", "raiden3", "raiden4", "senjinaleste"};
+    for (size_t i = 0; i < sizeof S / sizeof *S; i++) if (!strcmp(id, S[i])) return 1;
+    return 0;
+}
 static void rk_init(const char *id) {
-    if (!id || !strcmp(id, "ikaruga")) return; /* jeux de combat seulement */
+    if (!id || rk_shmup(id)) return; /* jeux de combat seulement : en shmup, les deux joueurs font équipe */
     snprintf(rk_id, sizeof rk_id, "%s", id);
     rk_auto_pick(id);
     const char *nm = getenv("X2NET_NAME");
@@ -2193,8 +2581,10 @@ static void hook_netplay(void) {
     if (!mode || !*mode || !strcmp(mode, "off") || !strcmp(mode, "0")) return;
     np_replay = !strcmp(mode, "replay");
     np_watch = !strcmp(mode, "watch");
-    np_side = np_watch ? NP_SPECTATOR : np_replay || !strcmp(mode, "host") || !strcmp(mode, "1") ? 1 : !strcmp(mode, "join") || !strcmp(mode, "2") ? 2 : 0;
-    if (!np_side) { fprintf(stderr, "[x2-net] X2NET_MODE=%s inconnu (host, join, watch ou replay)\n", mode); return; }
+    np_solo = !strcmp(mode, "solo");
+    if (np_solo) np_delay = 0, np_delay_set = 1; /* X2NET_DELAY ne s'applique pas : rien à attendre */
+    np_side = np_watch ? NP_SPECTATOR : np_replay || np_solo || !strcmp(mode, "host") || !strcmp(mode, "1") ? 1 : !strcmp(mode, "join") || !strcmp(mode, "2") ? 2 : 0;
+    if (!np_side) { fprintf(stderr, "[x2-net] X2NET_MODE=%s inconnu (host, join, solo, watch ou replay)\n", mode); return; }
     if (!exe_base) dl_iterate_phdr(find_base, NULL);
     const char *names[] = {"jvs_set_inputs", "sys_switches", "player_switches", "coins", "coin_prev.0", "coin_prev.1",
                            "jvs_lock", "x2_guest_clock_frame", "guest_offset", "last_present_guest", "frames_presented",
@@ -2207,7 +2597,7 @@ static void hook_netplay(void) {
     np_time = (uint64_t (*)(void))a[11]; np_tick = (HostFn)a[13];
     np_game_var = (const void **)a[14];
     const char *d = getenv("X2NET_DELAY");
-    if (d && *d >= '0' && *d <= '9' && atoi(d) <= 15) np_delay = (uint32_t)atoi(d), np_delay_set = 1;
+    if (!np_solo && d && *d >= '0' && *d <= '9' && atoi(d) <= 15) np_delay = (uint32_t)atoi(d), np_delay_set = 1;
     if (np_replay) goto install; /* ni réseau ni graine : tout vient du fichier */
     int port = getenv("X2NET_PORT") && atoi(getenv("X2NET_PORT")) > 0 ? atoi(getenv("X2NET_PORT")) : 7200;
     int lport = np_watch ? (getenv("X2NET_WATCH_PORT") ? atoi(getenv("X2NET_WATCH_PORT")) : 0) : port; /* spectateur : port libre */
@@ -2254,6 +2644,16 @@ install:
         return;
     }
     net_on = 1;
+    { /* arrêts des fils signalés par le moteur (0.9.4 et après) */
+        const char *sn[] = {"x2_sched_block", "x2_sched_ready"};
+        uintptr_t sa[2] = {0};
+        if (!vs_off() && find_symbols(sn, sa, 2)) {
+            vs_ready_fn = (bool (*)(void *))sa[1];
+            *(void (*volatile *)(void *, int))sa[0] = vs_hook;
+            vs_hooked = 1;
+        } else if (!vs_off()) fprintf(stderr, "[x2-net] moteur sans x2_sched_block : seuls les Sleep des fils suivent l'heure du jeu\n");
+        if (!vs_off()) vs_hooked = 1;
+    }
     /* date du jeu commune aux deux consoles : 1er déc. 2011 12:00 UTC + images jouées (synchronisées) */
     if (!dc_on && dc_find()) {
         dc_count = np_frame_now;
@@ -2650,7 +3050,7 @@ static const char ui_js[] =
     "    cinfo.append(cname, crank, cbar, cstat); card.append(emb, cinfo);\n"
     "    const showCard = () => {\n"
     "      const m = location.hash.match(/^#game:([^:/?]+)/), id = m ? decodeURIComponent(m[1]) : \"\";\n"
-    "      if (!id || id === \"ikaruga\") { card.style.display = \"none\"; return; }\n"
+    "      if (!id || [\"ikaruga\", \"akaikatana\", \"raiden3\", \"raiden4\", \"senjinaleste\"].includes(id)) { card.style.display = \"none\"; return; }\n"
     "      card.style.display = \"flex\";\n"
     "      const d = (window.__x2rank || {})[id] || [0, 0, 0, 0], r = Math.max(0, Math.min(45, d[0] | 0));\n"
     "      if (window.__x2ranks) { emb.style.backgroundImage = \"url(\" + window.__x2ranks + \")\"; emb.style.backgroundPosition = -(r % 4) * 160 + \"px \" + -Math.floor(r / 4) * 60 + \"px\"; }\n"

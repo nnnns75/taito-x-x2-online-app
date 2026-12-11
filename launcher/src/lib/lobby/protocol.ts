@@ -14,7 +14,8 @@ export interface Player { pseudo: string; avatarHash: string | null; status: "on
   ping?: number | null;
   /** the host (player 1) of a match in progress: what a spectator needs (server with spectators) */
   watch?: WatchInfo }
-export interface WatchInfo { match: string; game: string; opponent: string; ip: string; ranks: [number, number] }
+/** `solo`: a game played alone and broadcast (Lobby.cast), `opponent` empty */
+export interface WatchInfo { match: string; game: string; opponent: string; ip: string; ranks: [number, number]; solo?: boolean }
 export interface RoundResult { rank: number; pts: number; wins: number; losses: number; delta: number; promoted: boolean; demoted: boolean }
 export interface MatchMsg {
   type: "match";
@@ -57,4 +58,6 @@ export type ClientMsg =
   | { type: "accept" | "decline"; from: string }
   | { type: "result"; match: string; round: number; won: boolean }
   | { type: "match_end"; match: string }
+  | { type: "cast_start"; game: string }
+  | { type: "cast_end" }
   | { type: "ping"; t: number };

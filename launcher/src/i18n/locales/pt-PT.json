@@ -414,13 +414,17 @@
     "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "Ping:",
-    "liveTitle_one": "{{count}} live match",
-    "liveTitle_other": "{{count}} live matches",
-    "liveHint": "Watch a match in progress: the game catches up (fast-forward), then follows the match 1 to 2 seconds behind. The match is saved in your replays.",
+    "liveTitle_one": "{{count}} jogo em direto",
+    "liveTitle_other": "{{count}} jogos em direto",
+    "liveHint": "Vê um jogo a decorrer: apanha o direto (avanço rápido) e depois segue-o com 1 a 2 segundos de atraso. Um combate fica guardado nos teus replays.",
     "versus": "vs",
     "watch": "Watch",
     "watching": "Watching",
-    "watchNoGame": "game missing or not compiled here yet"
+    "watchNoGame": "game missing or not compiled here yet",
+    "castTitle": "Transmissão",
+    "castLabel": "Transmitir os meus jogos a solo",
+    "castText": "Quando jogas sozinho com sessão iniciada, os outros jogadores podem ver o teu jogo em direto a partir do lobby. Sem efeito nas versões nativas.",
+    "soloPlaying": "a jogar a solo"
   },
   "direct": {
     "title": "Direct IP match (experimental)",

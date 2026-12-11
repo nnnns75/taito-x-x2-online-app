@@ -214,6 +214,9 @@ static void PostThreadMessageW(X2Cpu *c) {
 }
 static void GetMessageW(X2Cpu *c) {
     Msg m;
+    X2Thread *st = x2_self;
+    st->sched_kind = 4;
+    x2_sched(st, X2_SCHED_WAIT);
     pthread_mutex_lock(&qlock);
     for (;;) {
         if (take_message(&m, true)) break;
@@ -225,6 +228,8 @@ static void GetMessageW(X2Cpu *c) {
         pthread_cond_timedwait(&qcond, &qlock, &ts);
     }
     pthread_mutex_unlock(&qlock);
+    st->sched_kind = 0;
+    x2_sched(st, X2_SCHED_GO);
     write_msg(ARG(0), &m);
     RET(m.msg != WM_QUIT);
 }

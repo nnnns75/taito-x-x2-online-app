@@ -7,6 +7,30 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.4 - 2026-12-11 (nnnns75)
+
+- **En ligne, même partie entre Linux (Steam Deck) et Windows** : plusieurs sources de désynchronisation
+  corrigées dans le moteur.
+  - Fonctions mathématiques (sin, cos, pow, exp...) : les bibliothèques de Linux et de Windows ne
+    donnaient pas le même dernier chiffre. Le moteur embarque maintenant celles de musl (MIT), identiques
+    au bit près sur les deux systèmes.
+  - Fichiers du jeu toujours ouverts en binaire sous Windows (le mode texte changeait ce que le jeu lisait).
+  - Sons (audiere) : « ce son est-il fini ? » suit l'heure du jeu, et non plus la carte son.
+  - Vidéos (DirectShow) : position et fin de la vidéo suivent l'heure du jeu ; l'image et le son de la
+    vidéo restent en temps réel.
+  - Fils secondaires des jeux ordonnés de la même façon sur les deux consoles.
+  Vérifié Linux contre Windows : Chaos Code (mémoire du jeu identique de bout en bout), Vampire Savior,
+  Gouketsuji, Ikaruga, Raiden III, Raiden IV, Akai Katana. Entre deux Linux (une console ralentie) :
+  KOF 98, KOF 2002, KOF XIII, 3rd Strike, Zero 3. Écarts encore possibles : foule de Gouketsuji,
+  Aquapazza (par moments), démo de KOF 2002.
+- **Shoot'em up à deux en ligne** : Ikaruga, Raiden III, Raiden IV et Akai Katana se jouent en coopération,
+  le deuxième joueur en ligne étant le joueur 2. Pas de classement pour ces jeux.
+- **Diffusion des parties solo** : page En ligne > « Diffuser mes parties solo » (désactivé par défaut).
+  Une partie lancée seul en étant connecté apparaît dans « Parties en direct » et peut être regardée
+  comme un match (jusqu'à 8 spectateurs). Tous les jeux Type X ; pas les portages natifs.
+- Connexion au lobby : petite animation (« sweep » de Liquid Glass, MIT) quand le serveur accepte le compte.
+- Protocole réseau en version 3 : les deux joueurs (et les spectateurs) doivent avoir la 0.9.4.
+
 ## 0.9.3 - 2026-12-06 (nnnns75)
 
 - **En ligne, même stage sur KOF 98 UM, KOF 2002 UM, Vampire Savior**, et entre Linux et Windows.

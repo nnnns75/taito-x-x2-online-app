@@ -29,6 +29,8 @@ interface Lobby {
   /** the last error the server sent (login refused, invalid image…) */
   error: string;
   me: Profile | null;
+  /** the login form stays on screen while the sign-in sweep plays (LoginForm) */
+  veil: boolean;
   /** my round trip to the lobby server, in ms */
   ping: number | null;
   players: Player[];
@@ -37,6 +39,10 @@ interface Lobby {
   match: MatchMsg | null;
   /** the host whose match this computer is watching (spectator), until the game closes */
   watching: string | null;
+  /** broadcast the games played alone: others can watch them from the lobby (localStorage "x2lobby-cast") */
+  cast: boolean;
+  /** the game this computer is broadcasting, until it closes */
+  casting: string | null;
   /** avatars by hash (data: URLs) */
   avatars: Record<string, string>;
   /** profiles opened, by pseudo */
@@ -54,6 +60,9 @@ interface Lobby {
   answer: (from: string, accept: boolean) => void;
   /** watch the match `host` is hosting (Player.watch) */
   watch: (host: string) => Promise<void>;
+  setCast: (on: boolean) => void;
+  /** starts a game for this player alone: broadcast (X2NET_MODE=solo) when `cast` is on and the lobby reachable */
+  play: (game: { id: string; script?: string | null }) => Promise<void>;
   setAvatar: (file: Blob) => Promise<void>;
   setPassword: (old: string, neu: string) => void;
   openProfile: (pseudo: string | null) => void;
@@ -131,6 +140,7 @@ export const useLobby = create<Lobby>((set, get) => {
         needAvatar(m.pseudo, m.profile.avatarHash);
         send({ type: "games", ids: get().games });
         if (tailnetIp) send({ type: "tailnet", ip: tailnetIp });
+        if (get().casting) send({ type: "cast_start", game: get().casting! });
         return;
       case "error":
         if (!get().me && /Session/.test(m.message)) localStorage.removeItem(TOKEN);
@@ -269,12 +279,15 @@ export const useLobby = create<Lobby>((set, get) => {
     reason: "tailnetStarting",
     error: "",
     me: null,
+    veil: false,
     ping: null,
     players: [],
     toasts: [],
     challenges: [],
     match: null,
     watching: null,
+    cast: localStorage.getItem("x2lobby-cast") === "1",
+    casting: null,
     avatars: {},
     profiles: {},
     viewing: null,
@@ -327,6 +340,26 @@ export const useLobby = create<Lobby>((set, get) => {
         if (inTauri && !test) void api.tailnetPeer("").catch(() => {});
       }
     },
+    setCast: (on) => {
+      localStorage.setItem("x2lobby-cast", on ? "1" : "0");
+      set({ cast: on });
+    },
+    play: async (game) => {
+      const s = get();
+      // the spectators reach the game through x2-tailnet (its UDP port 7200), like in a match
+      if (s.cast && s.me && s.conn === "online" && tailnetIp && !game.script && !s.match && !s.watching && inTauri) {
+        const started = await api.launchMatch(game.id, { X2NET_MODE: "solo", X2NET_PORT: "7200", X2NET_NAME: s.me.pseudo }).then(
+          () => true,
+          () => false, // no online play here (Android): the game starts the usual way
+        );
+        if (started) {
+          set({ casting: game.id });
+          send({ type: "cast_start", game: game.id });
+          return;
+        }
+      }
+      await api.launch(game.id);
+    },
     answer: (from, accept) => {
       send({ type: accept ? "accept" : "decline", from });
       set((s) => ({ challenges: s.challenges.filter((c) => c.from !== from) }));
@@ -358,6 +391,10 @@ export const useLobby = create<Lobby>((set, get) => {
       if (r && m && r.match === m.match) send({ type: "result", match: r.match, round: r.round, won: r.won });
     },
     onGameState: (running) => {
+      if (!running && get().casting) {
+        set({ casting: null });
+        send({ type: "cast_end" });
+      }
       if (!running && get().watching) {
         set({ watching: null });
         if (inTauri && !localStorage.getItem("x2lobby-test")) void api.tailnetPeer("").catch(() => {});

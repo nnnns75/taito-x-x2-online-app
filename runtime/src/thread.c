@@ -340,7 +340,9 @@ static void *thread_main(void *p) {
     x2_ss_thread_start(t);
     run_tls_callbacks(t, 2 /* DLL_THREAD_ATTACH */);
     X2_TRACE("thread %u start %08x(%08x)", t->id, t->start, t->param);
+    x2_sched(t, X2_SCHED_GO);
     u32 rc = x2_guest_call(&t->cpu, t->start, 1, t->param);
+    x2_sched(t, X2_SCHED_END);
     /* the guest stack is dead now: give it back. Short-lived threads (KOF '98
      * UM re-arms a one-shot multimedia timer, i.e. a new thread, every 16 ms)
      * would otherwise use up the address space within minutes. */
@@ -570,6 +572,12 @@ void x2_watch_hit(u32 a, u32 n, u64 v) {
     fprintf(stderr, "[x2] WATCH write %u bytes at %08x = %llx (thread %u)\n", n, a, (unsigned long long)v,
             x2_self ? x2_self->id : 0);
     if (x2_self) x2_trace_dump(x2_self, 24);
+    if (x2_self) { /* adresses de retour probables sur la pile invitée */
+        u32 sp = x2_self->cpu.esp;
+        fprintf(stderr, "[x2]   stack:");
+        for (u32 i = 0; i < 96; i++) { u32 v = RD32(sp + 4 * i); if (v >= 0x401000u && v < 0x4d7000u) fprintf(stderr, " %08x", v); }
+        fputc('\n', stderr);
+    }
 }
 void x2_watch_init(void) {
     const char *w = getenv("X2_WATCH");
@@ -583,12 +591,18 @@ void x2_watch_init(void) {
  * (BlazBlue CT's I/O thread suspends itself every frame and the main thread
  * resumes it). Returns the previous suspend count. */
 int x2_thread_suspend_self(X2Thread *t) {
+    t->sched_kind = 3;
     pthread_mutex_lock(&t->lock);
     int prev = t->suspend++;
+    pthread_mutex_unlock(&t->lock);
+    x2_sched(t, X2_SCHED_WAIT);
+    pthread_mutex_lock(&t->lock);
     while (t->suspend > 0) {
         pthread_cond_wait(&t->cond, &t->lock);
         x2_ss_check("SuspendThread", &t->lock);
     }
     pthread_mutex_unlock(&t->lock);
+    t->sched_kind = 0;
+    x2_sched(t, X2_SCHED_GO);
     return prev;
 }

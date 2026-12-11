@@ -348,8 +348,10 @@ void x2_frstor(X2Cpu *c, u32 a) {
 
 /* cooperative yield from guest loop back-edges (see X2_YIELD) */
 _Thread_local u32 x2_yield_ctr = 4096;
+void (*volatile x2_sched_block)(X2Thread *t, int phase);
 void x2_gil_yield(void) {
     x2_yield_ctr = 4096;
+    x2_sched(x2_self, X2_SCHED_LOOP);
     if (x2_gil_on && x2_gil_held) {
         pthread_mutex_unlock(&x2_gil);
         sched_yield();

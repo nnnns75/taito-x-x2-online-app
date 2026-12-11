@@ -114,6 +114,22 @@ test('match en cours : l\'hôte annonce de quoi le regarder (spectateurs)', () =
   assert.equal(c.last('players').players.find((p) => p.pseudo === 'Nico').watch, undefined);
 });
 
+test('partie solo diffusée : regardable sans adversaire, jusqu\'à cast_end', () => {
+  const { client } = setup();
+  const a = client('Nico', { ip: '100.64.0.1', games: ['raiden3'] });
+  const c = client('Ken', { ip: '100.64.0.3' });
+  a.say({ type: 'cast_start', game: 'vsav' });
+  assert.equal(a.last('error').message, 'Jeu inconnu');
+  a.say({ type: 'cast_start', game: 'raiden3' });
+  const w = c.last('players').players.find((p) => p.pseudo === 'Nico').watch;
+  assert.equal(w.game, 'raiden3');
+  assert.equal(w.solo, true);
+  assert.equal(w.opponent, '');
+  assert.equal(w.ip, '100.64.0.1');
+  a.say({ type: 'cast_end' });
+  assert.equal(c.last('players').players.find((p) => p.pseudo === 'Nico').watch, undefined);
+});
+
 test('défi sur un jeu que l\'autre n\'a pas : refusé', () => {
   const { client } = setup();
   const a = client('Nico', { games: ['hsf2', 'vsav'] });

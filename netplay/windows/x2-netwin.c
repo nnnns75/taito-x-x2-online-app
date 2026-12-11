@@ -104,6 +104,9 @@ static u32(WINAPI *pGetTickCount)(void);
 static u32(WINAPI *pGetCurrentThreadId)(void);
 static void(WINAPI *pSleep)(u32);
 static int(WINAPI *pSwitchToThread)(void);
+static HANDLE(WINAPI *pOpenThread)(u32, int, u32);
+static int(WINAPI *pGetThreadTimes)(HANDLE, u64 *, u64 *, u64 *, u64 *);
+
 /* ws2_32 (chargée plus tard, hors du verrou du chargeur) */
 static int(WINAPI *pWSAStartup)(u16, void *);
 static u64(WINAPI *psocket)(int, int, int);
@@ -133,6 +136,7 @@ static int load_kernel32(void) {
     GET(pSleepConditionVariableSRW, "SleepConditionVariableSRW"); GET(pWakeAllConditionVariable, "WakeAllConditionVariable");
     GET(pGetCommandLineA, "GetCommandLineA"); GET(pGetTickCount, "GetTickCount");
     GET(pGetCurrentThreadId, "GetCurrentThreadId"); GET(pSleep, "Sleep"); GET(pSwitchToThread, "SwitchToThread");
+    *(void **)&pOpenThread = K("OpenThread"); *(void **)&pGetThreadTimes = K("GetThreadTimes");
     return 1;
 }
 static int load_ws2(void) {
@@ -247,7 +251,7 @@ static int jump_to(uptr fn, void *target) {
 typedef struct { u32 eax, ecx, edx, ebx, esp; } CpuHead;
 typedef void (*HostFn)(void *cpu);
 #define NP_MAGIC 0x504e3258u
-#define NP_VER 2 /* 2 : horloge du démarrage figée sur la graine commune (0.9.3) */
+#define NP_VER 3 /* 2 : horloge du démarrage figée sur la graine commune (0.9.3) ; 3 : fils, maths, sons et vidéos déterministes (0.9.4) */
 #define NP_RING 4096
 #define NP_CHK 120
 enum { NP_HELLO = 1, NP_INPUT = 2, NP_BYE = 3, NP_PROFILE = 4, NP_RESULT = 5 };
@@ -283,6 +287,7 @@ static u8 *np_cprev[2];
 static void *np_jvs_lock;
 static s64 *np_off, *np_last_present;
 static u64 *np_frames;
+static volatile int np_waiting_net; /* np_step attend les boutons de l'autre console */
 static u64 (*np_time)(void);
 static HostFn np_tick;
 static const void **np_game_var;
@@ -296,6 +301,8 @@ typedef struct { u32 magic, ver, np_ver, game, seed, cfg, delay, side, goketsuji
 typedef struct { u32 n, a, b; } RpRec;
 static int np_replay, rp_have, rp_end_left = -1;
 static int np_watch;          /* X2NET_MODE=watch : spectateur */
+static int np_solo;           /* X2NET_MODE=solo : partie locale diffusée (spectateurs seulement) */
+static u32 np_solo_b;         /* solo : boutons du joueur 2 local */
 static volatile int np_fast;  /* spectateur en rattrapage, replay accéléré : Sleep ne dort pas */
 static void wp_set(u64 speed);
 static HANDLE rp_out = (HANDLE)-1, rp_in = (HANDLE)-1;
@@ -308,6 +315,7 @@ static void lock(void) { pAcquireSRWLockExclusive(&np_lock); }
 static void unlock(void) { pReleaseSRWLockExclusive(&np_lock); }
 static u64 np_now(void) { s64 c; pQueryPerformanceCounter(&c); return (u64)(c / qpf) * 1000000000ull + (u64)(c % qpf) * 1000000000ull / (u64)qpf; }
 static u32 rd32(u32 a) { u32 v; memcpy(&v, *np_mem + a, 4); return v; }
+static void mh_frame(u64 f);
 
 static void jvs_write_state(u8 sys, u16 p1, u16 p2, int c1, int c2) {
     p_mutex_lock(np_jvs_lock);
@@ -322,6 +330,11 @@ static void jvs_write_state(u8 sys, u16 p1, u16 p2, int c1, int c2) {
     p_mutex_unlock(np_jvs_lock);
 }
 static void np_jvs_set(u8 sys, u16 p1, u16 p2, u8 c1, u8 c2) { /* remplace jvs_set_inputs */
+    if (net_on && np_state < 2 && np_solo) { /* solo diffusé : les deux joueurs de cette console */
+        np_local_now = (u32)p1 | (u32)(c1 != 0) << 16 | (u32)sys << 24;
+        np_solo_b = (u32)p2 | (u32)(c2 != 0) << 16 | (u32)sys << 24;
+        return;
+    }
     if (net_on && np_state < 2) {
         np_local_now = (u32)(p1 | p2) | (u32)(c1 || c2) << 16 | (u32)sys << 24;
         return;
@@ -531,9 +544,18 @@ static void rk_hud_push(void) { /* verrou pris */
 }
 typedef u32 (WINAPI *XInputGetState_t)(u32, void *);
 static XInputGetState_t pXInputGetState;
+static int rk_shmup(const char *id) { /* en shmup, les deux joueurs font équipe : pas de classement */
+    static const char *const S[] = {"ikaruga", "akaikatana", "raiden3", "raiden4", "senjinaleste"};
+    for (u32 i = 0; i < sizeof S / sizeof *S; i++) {
+        const char *a = S[i], *b = id;
+        while (*a && *a == *b) a++, b++;
+        if (!*a && !*b) return 1;
+    }
+    return 0;
+}
 static void rk_init(const char *id) {
     char v[64];
-    if (!id || !env("X2NET_MATCH", v, sizeof v) || !v[0]) return;
+    if (!id || rk_shmup(id) || !env("X2NET_MATCH", v, sizeof v) || !v[0]) return;
     u32 k;
     for (k = 0; v[k] && k < sizeof rk_match - 1; k++) rk_match[k] = (v[k] > 0x20 && v[k] < 0x7f) ? v[k] : '_';
     rk_match[k] = 0;
@@ -715,7 +737,7 @@ static void np_ident(void) {
     np_goketsuji = id && !scmp(id, "goketsuji");
     (void)nfuncs;
     np_game = (np_game ^ (np_goketsuji ? 20749u : 0u)) * 16777619u;
-    if (!np_replay && !np_watch) rk_init(id); /* replay, spectateur : rien à classer */
+    if (!np_replay && !np_watch && !np_solo) rk_init(id); /* replay, spectateur : rien à classer */
     if (np_goketsuji) np_config_hash();
     else xlog("[x2-net] jeu %s : hasard non synchronisé (prévu pour Gouketsuji), désynchronisation possible", id ? id : "?");
 }
@@ -1120,6 +1142,15 @@ static void np_connect(void) {
     np_open();
     if (np_state == 2) return;
     if (!pCreateThread(NULL, 0, np_rx, NULL, 0, NULL)) { np_state = 2; return; }
+    if (np_solo) { /* personne à attendre : les spectateurs arrivent quand ils veulent */
+        lock();
+        np_state = 1;
+        np_connected_at = np_last_rx = np_now();
+        xlog("[x2-net] partie diffusée (solo), graine %08x", np_seed);
+        rp_start_rec();
+        unlock();
+        return;
+    }
     xlog("[x2-net] %s, en attente de l'autre joueur...", np_side == 1 ? "hôte (joueur 1)" : "invité (joueur 2)");
     u64 t0 = np_now();
     lock();
@@ -1156,6 +1187,17 @@ static void np_step(u64 n) {
     if (np_state != 1) return;
     if (np_replay) { rp_step(n); return; }
     if (np_watch) { sw_step(n); return; }
+    if (np_solo) { /* solo diffusé : boutons de l'image elle-même, rien à attendre */
+        u32 a = np_local_now, b = np_solo_b;
+        mh_frame(n);
+        rp_write(n, a, b);
+        lock();
+        hist_add(n, a, b);
+        sp_host_frame();
+        unlock();
+        jvs_write_state((u8)((a | b) >> 24), (u16)a, (u16)b, (a >> 16) & 1, (b >> 16) & 1);
+        return;
+    }
     lock();
     while (np_lnext <= n + np_delay) {
         np_local[np_lnext % NP_RING] = np_lnext < np_delay ? 0 : np_local_now;
@@ -1167,9 +1209,11 @@ static void np_step(u64 n) {
         np_chk_l[k].h = np_hash_rng();
         np_compare((u32)n);
     }
+    mh_frame(n);
     np_send_inputs();
     rk_frame(n);
     u64 last = np_now(), resent = last;
+    if (np_rnext <= n) np_waiting_net = 1;
     while (np_rnext <= n && np_state == 1) {
         pSleepConditionVariableSRW(&np_cond, &np_lock, 2, 0);
         u64 t = np_now();
@@ -1182,6 +1226,7 @@ static void np_step(u64 n) {
             if (np_side == 1) sp_host_end();
         }
     }
+    np_waiting_net = 0;
     if (np_state != 1) { unlock(); return; }
     u32 l = np_local[n % NP_RING], r = np_remote[n % NP_RING];
     unlock();
@@ -1225,20 +1270,314 @@ static u64 np_boot_ns(void) {
     }
     return __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
 }
+/* Image bloquée (KOF 2002 UM, « How to play », comme la version Linux) : sans image depuis 250 ms
+ * (hors attente du réseau), les Sleep des autres fils font avancer l'heure du jeu de leur durée. */
+static u64 dg_frame_real;
+static int vs_main_waiting; /* le fil principal attend qu'un fil secondaire finisse son tour */
+static int vs_main_blocked; /* ... est dans une attente du jeu */
+static int vs_on;
+static void *vs_main_t; /* X2Thread du fil principal */
+static int ci_has(const char *s, const char *w) { /* w en minuscules */
+    for (; *s; s++) {
+        int k = 0;
+        while (w[k] && s[k] && ((s[k] | 0x20) == w[k])) k++;
+        if (!w[k]) return 1;
+    }
+    return 0;
+}
+/* le fil principal lit un fichier (chargement lent) : il travaille, ce n'est pas une image bloquée */
+static int dg_main_reading(void) {
+    void *t = __atomic_load_n(&vs_main_t, __ATOMIC_RELAXED);
+    if (!t) return 0;
+    const char *fn = NULL;
+    __builtin_memcpy(&fn, (char *)t + 392, sizeof fn); /* X2Cpu.host_fn */
+    return fn && (ci_has(fn, "read") || ci_has(fn, "file") || ci_has(fn, "open") || ci_has(fn, "seek"));
+}
+static int dg_stalled(void) {
+    if (__atomic_load_n(&vs_on, __ATOMIC_RELAXED) && !__atomic_load_n(&vs_main_blocked, __ATOMIC_RELAXED) && dg_main_reading()) return 0;
+    u64 fr = __atomic_load_n(&dg_frame_real, __ATOMIC_RELAXED);
+    return fr && !np_waiting_net && !__atomic_load_n(&vs_main_waiting, __ATOMIC_RELAXED) && !dg_boot && np_now() > fr + 250000000ull;
+}
+/* Fils secondaires à l'heure du jeu (comme la version Linux, voir x2-utf8fix.c) : en ligne, un fil
+ * secondaire ne tourne que quand le fil principal lui passe la main, à des points fixes, un fil à la
+ * fois (ceux qui peuvent repartir par numéro, puis les Sleep écoulés en heure du jeu), jusqu'à son
+ * arrêt suivant, signalé par le moteur (x2_sched_block). Un fil libre compte son Sleep depuis l'heure
+ * où il a été laissé libre ; avant le départ (fin de la 1re image), Sleep réels notés. Mêmes
+ * garde-fous (5 s, 20 s s'il calcule ; boucle de 16 M tours). X2NET_VS=0 : désactivé. */
+enum { VS_FREE, VS_ASLEEP, VS_RUN, VS_LOOSE, VS_OUT, VS_BLOCKED, VS_READY, VS_PRESLEEP };
+typedef struct { void *t; u32 key, ms, tid; int state, misses, runs; u32 loops; HANDLE th; u64 wake, base, run_t0, cpu_prev; void *cv; } VsSlot;
+static VsSlot vs[64];
+static int vs_n, vs_hooked;
+static u64 vs_t_on;
+static void *vs_mu, *vs_main_cv;
+static int (*vs_ready_fn)(void *t); /* bool x2_sched_ready(X2Thread *) : un octet, lu comme tel */
+static int vs_ready(void *t) { return (u8)vs_ready_fn(t); }
+static VsSlot *vs_slot(void *t) { /* sous vs_mu, appelé par le fil lui-même */
+    VsSlot *f = NULL;
+    for (int i = 0; i < vs_n; i++) {
+        if (vs[i].t == t) return &vs[i];
+        if (!vs[i].t && !f) f = &vs[i];
+    }
+    if (!f) {
+        if (vs_n == 64) return NULL;
+        f = &vs[vs_n++];
+    }
+    if (f->th) pCloseHandle(f->th);
+    f->t = t;
+    f->tid = pGetCurrentThreadId();
+    f->th = pOpenThread ? pOpenThread(0x0800 /* THREAD_QUERY_LIMITED_INFORMATION */, 0, f->tid) : 0;
+    __builtin_memcpy(&f->key, (char *)t + 420, 4); /* X2Thread.id */
+    f->state = VS_LOOSE;
+    f->base = vs_t_on;
+    f->misses = f->runs = 0;
+    return f;
+}
+static u64 vs_cpu(VsSlot *v) { /* temps de calcul du fil (100 ns) */
+    u64 a, b, k = 0, u = 0;
+    if (!v->th || !pGetThreadTimes || !pGetThreadTimes(v->th, &a, &b, &k, &u)) return 0;
+    return k + u;
+}
+static int vs_wait_turn(VsSlot *v, u32 ms) {
+    pWakeAllConditionVariable(&vs_main_cv);
+    while (v->state != VS_RUN) {
+        pSleepConditionVariableSRW(&v->cv, &vs_mu, 20, 0);
+        if (v->state != VS_RUN && (!vs_on || np_state != 1 || dg_stalled())) {
+            if (v->state == VS_ASLEEP && vs_on && np_state == 1) __atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED);
+            v->state = VS_LOOSE;
+            v->base = __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
+            return 0;
+        }
+    }
+    v->run_t0 = np_now();
+    v->loops = 0;
+    return 1;
+}
+static int vs_sleep(void *cpu, u32 ms) { /* 1 : à l'heure du jeu ; 2 : réel noté ; 0 : réel */
+    if (!vs_hooked) return 0;
+    pAcquireSRWLockExclusive(&vs_mu);
+    VsSlot *v = vs_slot(cpu);
+    if (!v || v->state == VS_OUT) { pReleaseSRWLockExclusive(&vs_mu); return 0; }
+    u64 d = (u64)(ms ? ms : 1) * 1000000ull;
+    if (!__atomic_load_n(&vs_on, __ATOMIC_RELAXED)) {
+        v->state = VS_PRESLEEP;
+        v->ms = ms ? ms : 1;
+        pReleaseSRWLockExclusive(&vs_mu);
+        return 2;
+    }
+    v->wake = (v->state == VS_LOOSE ? v->base : __atomic_load_n(&dg_t, __ATOMIC_RELAXED)) + d;
+    v->state = VS_ASLEEP;
+    vs_wait_turn(v, ms);
+    pReleaseSRWLockExclusive(&vs_mu);
+    return 1;
+}
+static void vs_after_presleep(void *cpu) {
+    pAcquireSRWLockExclusive(&vs_mu);
+    VsSlot *v = vs_slot(cpu);
+    if (v && v->state == VS_ASLEEP) vs_wait_turn(v, 0);
+    else if (v && v->state == VS_PRESLEEP) v->state = VS_LOOSE;
+    pReleaseSRWLockExclusive(&vs_mu);
+}
+static void vs_start(u64 t) {
+    pAcquireSRWLockExclusive(&vs_mu);
+    vs_t_on = t;
+    for (int i = 0; i < vs_n; i++) {
+        VsSlot *v = &vs[i];
+        v->base = t;
+        if (v->state == VS_PRESLEEP) {
+            v->state = VS_ASLEEP;
+            v->wake = t + (u64)v->ms * 1000000ull;
+        }
+    }
+    __atomic_store_n(&vs_on, 1, __ATOMIC_RELEASE);
+    pReleaseSRWLockExclusive(&vs_mu);
+}
+static void vs_run(u64 now);
+static void vs_main_wait(void *t);
+static void vs_hook(void *t, int phase) {
+    if (!__atomic_load_n(&vs_on, __ATOMIC_RELAXED)) return;
+    if (phase == 3 && dg_is_main()) return;
+    if (phase == 3) { /* point de boucle : sans verrou, sauf tous les 4096 */
+        VsSlot *v = NULL;
+        for (int i = 0; i < vs_n; i++) if (vs[i].t == t) { v = &vs[i]; break; }
+        if (!v || __atomic_load_n(&v->state, __ATOMIC_RELAXED) != VS_RUN || ++v->loops < 4096) return;
+    }
+    if (dg_is_main()) {
+        __atomic_store_n(&vs_main_t, t, __ATOMIC_RELAXED);
+        if (phase == 1) {
+            vs_main_wait(t);
+            __atomic_store_n(&vs_main_blocked, 1, __ATOMIC_RELAXED);
+        } else if (phase == 0) __atomic_store_n(&vs_main_blocked, 0, __ATOMIC_RELAXED);
+        return;
+    }
+    pAcquireSRWLockExclusive(&vs_mu);
+    VsSlot *v = vs_slot(t);
+    if (v && v->state != VS_OUT) switch (phase) {
+    case 1:
+        v->state = VS_BLOCKED;
+        pWakeAllConditionVariable(&vs_main_cv);
+        break;
+    case 0:
+        v->state = VS_READY;
+        vs_wait_turn(v, 0);
+        break;
+    case 2:
+        v->state = VS_FREE;
+        v->t = NULL;
+        pWakeAllConditionVariable(&vs_main_cv);
+        break;
+    case 3:
+        if (v->state == VS_RUN && v->loops >= 4096) {
+            static int said;
+            if (said++ < 3) xlog("[x2-net] fil %u : boucle longue, rend la main", v->key);
+            v->state = VS_READY;
+            vs_wait_turn(v, 0);
+        }
+        break;
+    }
+    pReleaseSRWLockExclusive(&vs_mu);
+}
+static void vs_run(u64 now) {
+    if (!__atomic_load_n(&vs_on, __ATOMIC_RELAXED) || !vs_n) return;
+    pAcquireSRWLockExclusive(&vs_mu);
+    for (;;) {
+        if (vs_ready_fn) {
+            u64 t0 = np_now();
+            for (int i = 0; i < vs_n; i++) {
+                VsSlot *v = &vs[i];
+                while (v->state == VS_BLOCKED && v->t && vs_ready(v->t) && np_now() - t0 < 200000000ull)
+                    pSleepConditionVariableSRW(&vs_main_cv, &vs_mu, 1, 0);
+            }
+        }
+        VsSlot *b = NULL;
+        for (int i = 0; i < vs_n; i++) {
+            VsSlot *v = &vs[i];
+            if (v->state == VS_READY && v->runs < 32 && (!b || v->key < b->key)) b = v;
+        }
+        if (!b)
+            for (int i = 0; i < vs_n; i++) {
+                VsSlot *v = &vs[i];
+                if (v->state == VS_ASLEEP && v->wake <= now && (!b || v->wake < b->wake || (v->wake == b->wake && v->key < b->key))) b = v;
+            }
+        if (!b) break;
+        b->state = VS_RUN;
+        b->runs++;
+        pWakeAllConditionVariable(&b->cv);
+        vs_main_waiting = 1;
+        /* 5 s, prolongées jusqu'à 20 s tant que le fil calcule */
+        u64 t0 = np_now();
+        b->cpu_prev = vs_cpu(b);
+        while (b->state == VS_RUN) {
+            u64 e = np_now() - t0;
+            if (e >= 20000000000ull) break;
+            if (e >= 5000000000ull) {
+                u64 c = vs_cpu(b);
+                if (c == b->cpu_prev) break;
+                b->cpu_prev = c;
+            }
+            pSleepConditionVariableSRW(&vs_main_cv, &vs_mu, 50, 0);
+        }
+        vs_main_waiting = 0;
+        __atomic_store_n(&dg_frame_real, np_now(), __ATOMIC_RELAXED);
+        if (b->state == VS_RUN) {
+            b->state = VS_LOOSE;
+            if (++b->misses == 20) b->state = VS_OUT;
+            if (b->misses <= 3 || b->misses == 20) {
+                const char *fn = NULL;
+                __builtin_memcpy(&fn, (char *)b->t + 392, sizeof fn); /* X2Cpu.host_fn */
+                xlog("[x2-net] fil %u : ne s'arrête pas (%d)%s ; dans %s, retour %08x", b->key, b->misses, b->misses == 20 ? ", reste en temps réel" : "",
+                     fn ? fn : "le jeu", rd32(((CpuHead *)b->t)->esp));
+            }
+        }
+    }
+    for (int i = 0; i < vs_n; i++) vs[i].runs = 0;
+    pReleaseSRWLockExclusive(&vs_mu);
+}
+static void vs_main_wait(void *t) { /* t NULL : boucle du fil principal, un seul saut */
+    u64 now = __atomic_load_n(&dg_t, __ATOMIC_RELAXED), lim = now + 100000000ull;
+    for (int k = 0;; k++) {
+        vs_run(now);
+        if (t ? !vs_ready_fn || vs_ready(t) : k) return;
+        pAcquireSRWLockExclusive(&vs_mu);
+        u64 m = ~0ull;
+        for (int i = 0; i < vs_n; i++)
+            if (vs[i].state == VS_ASLEEP && vs[i].wake < m) m = vs[i].wake;
+        pReleaseSRWLockExclusive(&vs_mu);
+        if (m > lim) return;
+        now = m;
+        u64 cur = __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
+        if (now > cur) __atomic_store_n(&dg_t, now, __ATOMIC_RELAXED);
+        else now = cur;
+    }
+}
+static u16 rd16(u32 a) { u16 v; memcpy(&v, *np_mem + a, 2); return v; }
+
+/* débogage : empreinte des sections modifiables du jeu (X2NET_MEMHASH=n, voir x2-utf8fix.c) */
+static u32 mh_hash(u32 a, u32 n) { u32 h = 2166136261u; for (u32 i = 0; i < n; i += 4) h = (h ^ rd32(a + i)) * 16777619u; return h; }
+static void mh_hex(char *b, int *o, u32 v) { for (int i = 7; i >= 0; i--) b[(*o)++] = "0123456789abcdef"[(v >> (4 * i)) & 15]; }
+static void mh_frame(u64 f) {
+    static u32 wa = 1, wv = 0xdeadbeef;
+    if (wa == 1) { char v[16]; wa = 0; if (env("X2NET_WATCH", v, sizeof v)) for (char *q = v; *q; q++) wa = wa * 16 + (u32)(*q <= '9' ? *q - '0' : (*q | 0x20) - 'a' + 10); }
+    if (wa && rd32(wa) != wv) { wv = rd32(wa); xlog("[x2-mem] image %llu : %x = %x", f, wa, wv); }
+    static int every = -1;
+    if (every < 0) { char v[16]; every = 0; if (env("X2NET_MEMHASH", v, sizeof v)) for (char *q = v; *q >= '0' && *q <= '9'; q++) every = every * 10 + (*q - '0'); }
+    if (every <= 0 || f % (u64)every) return;
+    u32 base = 0x400000, pe = base + rd32(base + 0x3C);
+    unsigned ns = rd16(pe + 6), opt = rd16(pe + 20);
+    u32 sec = pe + 24 + opt, tot = 0;
+    char line[400]; int o = 0;
+    for (unsigned i = 0; i < ns && i < 16; i++, sec += 40) {
+        u32 ch = rd32(sec + 36), va = rd32(sec + 12), vs = rd32(sec + 8);
+        if (!(ch & 0x80000000u)) continue;
+        u32 h = mh_hash(base + va, vs & ~3u); tot ^= h;
+        line[o++] = ' '; mh_hex(line, &o, va); line[o++] = ':'; mh_hex(line, &o, h);
+    }
+    line[o] = 0;
+    xlog("[x2-mem] image %llu : %08x |%s", f, tot, line);
+    static int dumpf = -1;
+    if (dumpf < 0) { char v[16]; dumpf = 0; if (env("X2NET_MEMDUMP", v, sizeof v)) for (char *q = v; *q >= '0' && *q <= '9'; q++) dumpf = dumpf * 10 + (*q - '0'); }
+    if (dumpf && f == (u64)dumpf) { /* sections modifiables, à la suite, dans memdump.bin */
+        HANDLE h = pCreateFileA("memdump.bin", 0x40000000, 0, NULL, 2 /* CREATE_ALWAYS */, 0, NULL);
+        sec = pe + 24 + opt;
+        for (unsigned i = 0; i < ns && i < 16; i++, sec += 40) {
+            if (!(rd32(sec + 36) & 0x80000000u)) continue;
+            u32 w; pWriteFile(h, *np_mem + base + rd32(sec + 12), rd32(sec + 8), &w, NULL);
+        }
+        pCloseHandle(h);
+    }
+}
+
+static int vs_off(void) { static int off = -1; if (off < 0) { char v[8]; off = env("X2NET_VS", v, sizeof v) && v[0] == '0'; } return off; }
+static void vs_stop(void) {
+    pAcquireSRWLockExclusive(&vs_mu);
+    vs_on = 0;
+    for (int i = 0; i < vs_n; i++) pWakeAllConditionVariable(&vs[i].cv);
+    pReleaseSRWLockExclusive(&vs_mu);
+}
 static u64 np_det_ns(void) {
     if (dg_boot) return np_boot_ns();
     if (dg_is_main()) {
         u64 t = __atomic_load_n(&dg_t, __ATOMIC_RELAXED), nb = dg_prev + 16666667ull;
         u64 step = t < nb && (nb - t) / 4 > 50000 ? (nb - t) / 4 : 50000;
-        return __atomic_add_fetch(&dg_t, step, __ATOMIC_RELAXED);
+        u64 v = __atomic_add_fetch(&dg_t, step, __ATOMIC_RELAXED);
+        vs_run(v);
+        return v;
     }
     return __atomic_load_n(&dg_t, __ATOMIC_RELAXED);
 }
 static void np_sleep(void *cpu) { /* remplace Sleep */
     u32 ms = rd32(((CpuHead *)cpu)->esp + 4);
-    if (dg_is_main() && (!dg_boot || dg_boot_stall)) __atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED);
+    int pre = 0;
+    if (dg_is_main()) __atomic_store_n(&vs_main_t, cpu, __ATOMIC_RELAXED);
+    else {
+        int r = vs_sleep(cpu, ms);
+        if (r == 1) return;
+        pre = r == 2;
+    }
+    if (!dg_is_main() && dg_stalled()) __atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED);
+    if (dg_is_main() && (!dg_boot || dg_boot_stall)) vs_run(__atomic_add_fetch(&dg_t, (u64)ms * 1000000ull, __ATOMIC_RELAXED));
     if (!ms || np_fast) pSwitchToThread();
     else pSleep(ms);
+    if (pre) vs_after_presleep(cpu);
 }
 static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
     if (net_on) {
@@ -1247,6 +1586,7 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
         /* à la connexion (première image), les deux consoles repartent de la même heure (comme la
          * version Linux) : sinon elle dépend du chargement de chacune et le hasard du jeu diffère. */
         dg_boot = 0;
+        __atomic_store_n(&dg_frame_real, np_now(), __ATOMIC_RELAXED);
         static int dg_synced;
         if (!dg_synced && np_state == 1) {
             dg_synced = 1;
@@ -1261,6 +1601,9 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
         if (t < dg_prev + 16666667ull) t = dg_prev + 16666667ull;
         __atomic_store_n(&dg_t, t, __ATOMIC_RELAXED);
         dg_prev = t;
+        if (np_state == 1 && !vs_on && vs_hooked) vs_start(t);
+        else if (np_state != 1 && vs_on) vs_stop();
+        if (vs_on) vs_run(t);
         return;
     }
     static int on = -1;
@@ -1339,8 +1682,10 @@ static void hook_netplay(void) {
     if (!env("X2NET_MODE", mode, sizeof mode) || !scmp(mode, "off") || !scmp(mode, "0")) return;
     np_replay = !scmp(mode, "replay");
     np_watch = !scmp(mode, "watch");
-    np_side = np_watch ? NP_SPECTATOR : np_replay || !scmp(mode, "host") || !scmp(mode, "1") ? 1 : !scmp(mode, "join") || !scmp(mode, "2") ? 2 : 0;
-    if (!np_side) { xlog("[x2-net] X2NET_MODE=%s inconnu (host, join, watch ou replay)", mode); return; }
+    np_solo = !scmp(mode, "solo");
+    if (np_solo) np_delay = 0, np_delay_set = 1; /* X2NET_DELAY ne s'applique pas */
+    np_side = np_watch ? NP_SPECTATOR : np_replay || np_solo || !scmp(mode, "host") || !scmp(mode, "1") ? 1 : !scmp(mode, "join") || !scmp(mode, "2") ? 2 : 0;
+    if (!np_side) { xlog("[x2-net] X2NET_MODE=%s inconnu (host, join, solo, watch ou replay)", mode); return; }
     exe = pGetModuleHandleA(NULL);
     const char *names[] = {"jvs_set_inputs", "sys_switches", "player_switches", "coins", "coin_prev.0", "coin_prev.1",
                            "jvs_lock", "x2_guest_clock_frame", "guest_offset", "last_present_guest", "frames_presented",
@@ -1354,7 +1699,7 @@ static void hook_netplay(void) {
     np_cprev[0] = (u8 *)a[4]; np_cprev[1] = (u8 *)a[5]; np_jvs_lock = (void *)a[6];
     np_off = (s64 *)a[8]; np_last_present = (s64 *)a[9]; np_frames = (u64 *)a[10];
     np_time = (u64 (*)(void))a[11]; np_tick = (HostFn)a[13]; np_game_var = (const void **)a[14]; np_mem = (u8 **)a[15];
-    if (env("X2NET_DELAY", v, sizeof v) && v[0] >= '0' && v[0] <= '9' && satoi(v) <= 15) np_delay = (u32)satoi(v), np_delay_set = 1;
+    if (!np_solo && env("X2NET_DELAY", v, sizeof v) && v[0] >= '0' && v[0] <= '9' && satoi(v) <= 15) np_delay = (u32)satoi(v), np_delay_set = 1;
     if (env("X2NET_PORT", v, sizeof v) && satoi(v) > 0) np_port = (u32)satoi(v);
     env("X2NET_PEER", np_peer_str, sizeof np_peer_str);
     if (np_side >= 2 && !np_peer_str[0] && !np_replay) { xlog("[x2-net] pour rejoindre ou regarder, indiquez l'adresse de l'hôte (X2NET_PEER)"); return; }
@@ -1365,6 +1710,15 @@ static void hook_netplay(void) {
     }
     net_on = 1;
     hook_dates();
+    { /* arrêts des fils signalés par le moteur (0.9.4 et après) */
+        const char *sn[] = {"x2_sched_block", "x2_sched_ready"};
+        uptr sa[2] = {0};
+        if (!vs_off() && find_symbols(sn, sa, 2)) {
+            vs_ready_fn = (int (*)(void *))sa[1];
+            *(void (*volatile *)(void *, int))sa[0] = vs_hook;
+        } else if (!vs_off()) xlog("[x2-net] moteur sans x2_sched_block : seuls les Sleep des fils suivent l'heure du jeu");
+        if (!vs_off()) vs_hooked = 1;
+    }
     if ((np_replay || np_watch) && jump_to(a[11], (void *)wp_now)) np_time = wp_now; /* accéléré possible */
     xlog("[x2-net] netplay (Windows) : %s, port UDP %u, délai %u", np_watch ? "spectateur" : np_replay ? "replay" : np_side == 1 ? "hôte" : "invité", np_port, np_delay);
 }

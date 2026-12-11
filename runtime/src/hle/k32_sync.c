@@ -20,11 +20,15 @@ static pthread_mutex_t sync_lock = PTHREAD_MUTEX_INITIALIZER;
  * for every wait, each SetEvent woke every waiting thread: KOF XIII Climax's 13 job threads
  * spent most of a core each waking up to find nothing for them, and its fights ran at
  * ~50 fps on the tablet.) */
+struct Event;
 typedef struct Waiter {
     struct Waiter *next, *prev;
     const u32 *hs;
     u32 n;
     pthread_cond_t *cv;
+    struct Event **ev; /* x2_sched_ready: the events and their pulse counts when the wait began */
+    const u32 *seen;
+    bool all;
 } Waiter;
 static Waiter *waiters; /* under sync_lock */
 static void wake_all(void);
@@ -46,7 +50,7 @@ static void wake_all(void) {
     for (Waiter *w = waiters; w; w = w->next) pthread_cond_signal(w->cv);
 }
 
-typedef struct {
+typedef struct Event {
     bool manual, signaled;
     u32 pulses;  /* PulseEvent count (manual-reset): releases the threads waiting at that moment */
     u32 waiters; /* threads blocked on it (PulseEvent on an auto-reset event frees one, if any) */
@@ -162,12 +166,18 @@ static void EnterCriticalSection(X2Cpu *c) {
     pthread_mutex_t *m = cs_get(cs);
     if (csprof < 0) csprof = getenv("X2_CSPROF") != NULL;
     if (pthread_mutex_trylock(m)) { /* contended */
+        X2Thread *st = x2_self;
+        st->sched_cs = cs;
+        st->sched_kind = 2;
+        x2_sched(st, X2_SCHED_WAIT);
         x2_ss_cs_blocking(cs);
         if (csprof)
             csprof_wait(c, cs, m);
         else
             pthread_mutex_lock(m);
         x2_ss_cs_acquired();
+        st->sched_kind = 0;
+        x2_sched(st, X2_SCHED_GO);
     }
     WR32(cs + 0x0C, x2_self->id);  /* OwningThread, some code peeks at it */
     WR32(cs + 0x08, RD32(cs + 0x08) + 1);
@@ -461,6 +471,8 @@ void x2_sync_broadcast(void) {
 }
 
 static u32 wait_many(u32 n, const u32 *hs, bool all, u32 ms) {
+    extern void x2_dshow_poll(void);
+    x2_dshow_poll(); /* a movie's end event, decided at this point of the thread's run (dshow.c) */
     /* a handle that is no object (never created, or 0) fails at once, as on Windows: KOF 2002
        UM tears down its NESiCAxLive client link, which was never opened, by waiting on its mutex.
        The current process / thread pseudo-handles (-1, -2) are waitable. */
@@ -473,6 +485,7 @@ static u32 wait_many(u32 n, const u32 *hs, bool all, u32 ms) {
             x2_set_last_error(6); /* ERROR_INVALID_HANDLE */
             return 0xFFFFFFFFu;   /* WAIT_FAILED */
         }
+    X2Thread *st = x2_self;
     struct timespec dl;
     if (ms != INFINITE) {
         clock_gettime(CLOCK_REALTIME, &dl);
@@ -499,9 +512,18 @@ static u32 wait_many(u32 n, const u32 *hs, bool all, u32 ms) {
         pthread_cond_init(&cv, NULL);
         cv_ready = true;
     }
-    Waiter me = {waiters, NULL, hs, n, &cv};
+    Waiter me = {waiters, NULL, hs, n, &cv, ev, seen, all};
     if (waiters) waiters->prev = &me;
     waiters = &me;
+    if (st) {
+        st->sched_obj = &me;
+        st->sched_kind = 1;
+        if (x2_sched_block) { /* registered first: the hook may ask x2_sched_ready */
+            pthread_mutex_unlock(&sync_lock);
+            x2_sched(st, X2_SCHED_WAIT);
+            pthread_mutex_lock(&sync_lock);
+        }
+    }
     u32 rc;
     for (;;) {
         if (all) {
@@ -548,8 +570,32 @@ static u32 wait_many(u32 n, const u32 *hs, bool all, u32 ms) {
     if (me.next) me.next->prev = me.prev;
     for (u32 i = 0; i < n; i++)
         if (ev[i]) ev[i]->waiters--;
+    if (st) st->sched_kind = 0;
     pthread_mutex_unlock(&sync_lock);
+    x2_sched(st, X2_SCHED_GO);
     return rc;
+}
+bool x2_sched_ready(X2Thread *t) {
+    bool r = true; /* between the hook and the registration: about to go on */
+    switch (__atomic_load_n(&t->sched_kind, __ATOMIC_RELAXED)) {
+    case 1:
+        pthread_mutex_lock(&sync_lock);
+        if (t->sched_kind == 1) {
+            const Waiter *w = t->sched_obj;
+            r = w->all;
+            for (u32 i = 0; i < w->n; i++) {
+                bool ok = (w->ev[i] && w->ev[i]->pulses != w->seen[i]) || check(w->hs[i], false);
+                if (ok != w->all) { r = ok; break; }
+            }
+            if (!w->n) r = false;
+        }
+        pthread_mutex_unlock(&sync_lock);
+        break;
+    case 2: r = RD32(t->sched_cs + 0x0C) == 0; break; /* owner cleared: free */
+    case 3: r = __atomic_load_n(&t->suspend, __ATOMIC_RELAXED) <= 0; break;
+    case 4: r = false; break; /* messages: woken by whoever posts */
+    }
+    return r;
 }
 
 static void WaitForSingleObject(X2Cpu *c) {
@@ -617,6 +663,16 @@ static void do_sleep(u32 ms) {
     }
 }
 static void Sleep(X2Cpu *c) { do_sleep(ARG(0)); }
+/* Sleep for a thread of the runtime's own that runs guest code (dshow's feeder): through the guest's
+ * Sleep, which netplay replaces to keep such threads on the game's clock (a 33 ms nanosleep let
+ * the feeder hand frames over whenever the wall clock said, differently on each console). */
+void x2_guest_sleep(X2Cpu *c, u32 ms) {
+    void (*volatile fn)(X2Cpu *) = Sleep; /* a real call, never inlined: netplay patches Sleep's entry */
+    c->esp -= 8;
+    WR32(c->esp + 4, ms);
+    fn(c);
+    c->esp += 8;
+}
 static void SleepEx(X2Cpu *c) {
     if (ARG(1) && x2_run_apcs(c)) { RET(WAIT_IO_COMPLETION); return; }
     do_sleep(ARG(0));

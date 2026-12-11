@@ -334,8 +334,8 @@ static void feeder(X2Cpu *c) {
     u8 *yv12 = malloc(n);
     bool eos = false;
     while (g->feeding) {
-        struct timespec ts = {0, 33333333};
-        nanosleep(&ts, NULL);
+        extern void x2_guest_sleep(X2Cpu *c, u32 ms);
+        x2_guest_sleep(c, 33);
         x2_ss_check("wait", NULL); /* idle between samples (the thread outlives the movie) */
         if (!g->running || !g->video) continue;
         if (x2_video_finished(g->video)) {
@@ -392,6 +392,19 @@ static void signal_complete(Graph *g) {
     g->completed = true;
     g->complete_pending = true;
     x2_event_set(g->event_handle);
+}
+
+/* The end of the movies, looked at by the guest thread about to wait or ask: the game's clock
+ * decides it (video_ffmpeg.c), and a thread that looks at it at the same point of its own run
+ * sees the same answer on both netplay consoles, where the monitor's 10 ms beat would not. */
+void x2_dshow_poll(void) {
+    if (!__atomic_load_n(&ngraphs, __ATOMIC_RELAXED)) return;
+    pthread_mutex_lock(&graphs_lock);
+    for (int i = 0; i < ngraphs; i++) {
+        Graph *g = graphs[i];
+        if (g->running && g->video && !g->completed && x2_video_finished(g->video)) signal_complete(g);
+    }
+    pthread_mutex_unlock(&graphs_lock);
 }
 
 static void *monitor(void *arg) {
@@ -455,6 +468,7 @@ static void ME_GetEventHandle(X2Cpu *c) {
 }
 static void ME_GetEvent(X2Cpu *c) {
     Graph *g = graph_of(ARG(0));
+    x2_dshow_poll();
     pthread_mutex_lock(&graphs_lock);
     bool pending = g->complete_pending;
     g->complete_pending = false;

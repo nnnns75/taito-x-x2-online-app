@@ -14,6 +14,8 @@ or link the following projects, under their own licenses.
 | [TinySoundFont](https://github.com/schellingb/TinySoundFont) (`runtime/src/hle/tsf.h`) | MIDI music (DirectMusic: Chaos Breaker) | MIT |
 | [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) 2.0.3 by S. Christian Collins (`kit/bin/soundfonts`, in the packages) | the instruments of the MIDI music | GeneralUser GS License v2.0 (free use and redistribution) |
 | [libretro API headers](https://github.com/libretro/RetroArch) (`runtime/src/libretro`) | the RetroArch core | MIT |
+| [musl](https://musl.libc.org) 1.2.5 math functions (`runtime/src/xmath`, see `COPYRIGHT.musl`) | the same floating-point results on Linux and Windows (netplay) | MIT |
+| [Liquid Glass](https://github.com/bilalgursen/liquid-glass) sweep (`launcher/src/components/liquid-glass`), with parts from glimm (Noman Ijaz) and Distortion Waves (Jakub Antalik) | the sign-in page transition in the launcher | MIT |
 | [Tauri](https://tauri.app) and the launcher's Rust crates and npm packages | the launcher and the Android app | mostly MIT and/or Apache-2.0 (see `launcher/src-tauri/Cargo.lock` and `launcher/package-lock.json`) |
 
 No game files and no recompiled game code are part of this project or its

@@ -16,12 +16,16 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
   const matches = new Map();  // id -> { id, game, p1, p2, claims: Map(round -> {p: won}), timers: Map(round -> timer) }
   const rooms = new Map();    // id -> { id, game, host, mode, delay, members: [{ pseudo, ready }], playing, match }
   let roomSeq = 0;
+  let castSeq = 0;
 
   const send = (s, o) => { if (s) s.conn.send(o); };
   const status = (s) => (s.match || (s.room && rooms.get(s.room)?.playing) ? 'match' : 'online');
   // l'hôte (joueur 1) d'un match en cours annonce de quoi le regarder (mode spectateur) : le jeu,
   // l'adversaire, les rangs et son adresse Tailscale (les joueurs se l'échangent déjà en match)
   const watchInfo = (s) => {
+    // partie jouée seul et diffusée (cast_start) : regardable comme un match, sans adversaire
+    if (s.cast && !s.match && s.ip) return { match: s.cast.id, game: s.cast.game, opponent: '', ip: s.ip,
+      ranks: [store.stat(s.pseudo, s.cast.game).rank, 0], solo: true };
     const mt = s.match ? matches.get(s.match) : null;
     if (!mt || mt.p1 !== s.pseudo || !s.ip) return undefined;
     return { match: mt.id, game: mt.game, opponent: mt.p2, ip: s.ip,
@@ -164,7 +168,7 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
 
   function welcome(conn, pseudo, token) {
     const old = sessions.get(pseudo);
-    const s = { conn, pseudo, token, games: [], ip: '', match: null, room: null, ping: conn.ping ?? null };
+    const s = { conn, pseudo, token, games: [], ip: '', match: null, room: null, cast: null, ping: conn.ping ?? null };
     if (old) { // même compte ailleurs : l'ancienne connexion est remplacée
       if (old.match) endMatch(old.match);
       if (old.room) leaveRoom(old, 'Hôte connecté ailleurs');
@@ -315,6 +319,14 @@ function createHub(store, { timers = { set: setTimeout, clear: clearTimeout } } 
             if (!mt || (mt.p1 !== me && mt.p2 !== me) || !Number.isInteger(m.round) || m.round < 0) return;
             return claim(s, mt, m.round, m.won === true);
           }
+          case 'cast_start': // le joueur lance un jeu seul et le diffuse (case « Diffuser » du launcher)
+            if (typeof m.game !== 'string' || !s.games.includes(m.game)) return err('Jeu inconnu');
+            s.cast = { id: 'c' + (++castSeq), game: m.game };
+            return sendPlayers();
+          case 'cast_end':
+            if (!s.cast) return;
+            s.cast = null;
+            return sendPlayers();
           case 'match_end':
             if (s.match && s.match === m.match) { endMatch(m.match); sendPlayers(); }
             return;

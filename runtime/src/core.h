@@ -124,7 +124,24 @@ typedef struct X2Thread {
     uintptr_t ss_bt[256]; /* return addresses from the innermost generated function (the guest call chain) */
     int ss_nbt;
     uintptr_t host_top; /* frame address of the thread's start routine (ends stack walks) */
+    /* what the thread is blocked on, for x2_sched_ready: 0 none (or not yet registered), 1 a wait
+       (sched_obj: its Waiter), 2 a critical section (sched_cs), 3 its own suspension, 4 messages */
+    int sched_kind;
+    const void *sched_obj;
+    u32 sched_cs;
 } X2Thread;
+/* Deterministic scheduling for netplay. The netplay library sets x2_sched_block; the runtime calls
+ * it (guest threads only, not the runtime's timer threads) when a thread may block (WAIT: a wait,
+ * a contended critical section, its own suspension, GetMessage), goes on after it (GO), ends (END),
+ * or passes a loop back-edge yield point (LOOP). x2_sched_ready(t) tells whether the thread blocked
+ * in a WAIT can go on now (it is about to call GO). */
+enum { X2_SCHED_GO = 0, X2_SCHED_WAIT = 1, X2_SCHED_END = 2, X2_SCHED_LOOP = 3 };
+extern void (*volatile x2_sched_block)(X2Thread *t, int phase);
+bool x2_sched_ready(X2Thread *t);
+static inline void x2_sched(X2Thread *t, int phase) {
+    void (*f)(X2Thread *, int) = x2_sched_block;
+    if (f && t && !t->internal) f(t, phase);
+}
 /* SetThreadPriority: HIGHEST and TIME_CRITICAL threads also get the fast cores */
 void x2_thread_set_priority(X2Thread *t, int priority);
 

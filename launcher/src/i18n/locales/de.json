@@ -412,13 +412,17 @@
     "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "Ping:",
-    "liveTitle_one": "{{count}} live match",
-    "liveTitle_other": "{{count}} live matches",
-    "liveHint": "Watch a match in progress: the game catches up (fast-forward), then follows the match 1 to 2 seconds behind. The match is saved in your replays.",
+    "liveTitle_one": "{{count}} Live-Spiel",
+    "liveTitle_other": "{{count}} Live-Spiele",
+    "liveHint": "Sieh ein laufendes Spiel an: Es holt den Live-Stand im Schnelldurchlauf auf und folgt dann mit 1 bis 2 Sekunden Verzögerung. Ein Match wird in deinen Replays gespeichert.",
     "versus": "vs",
     "watch": "Watch",
     "watching": "Watching",
-    "watchNoGame": "game missing or not compiled here yet"
+    "watchNoGame": "game missing or not compiled here yet",
+    "castTitle": "Übertragung",
+    "castLabel": "Meine Solo-Spiele übertragen",
+    "castText": "Wenn du angemeldet allein spielst, können andere Spieler dein Spiel live über die Lobby ansehen. Keine Wirkung bei nativen Portierungen.",
+    "soloPlaying": "spielt solo"
   },
   "direct": {
     "title": "Direct IP match (experimental)",

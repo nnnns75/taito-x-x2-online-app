@@ -4,6 +4,7 @@
  * valid shader blob { version, comment("X2HL" + source), END }. The graphics
  * backend recognizes the comment and translates the HLSL itself. */
 #include <math.h>
+#include "../xmath/x2m_det.h"
 #include <stdlib.h>
 #include <string.h>
 

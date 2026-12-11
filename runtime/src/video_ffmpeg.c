@@ -35,6 +35,10 @@ struct X2Video {
     double pos;              /* playback clock (s) */
     u64 clock_base_ns;       /* wall time corresponding to clock_base_pos */
     double clock_base_pos;
+    /* the same clock on the game's time (x2_guest_ns), for what the game is told (position, end):
+     * netplay makes that time identical on both consoles, the wall clock never is */
+    u64 gclock_base_ns;
+    double gclock_base_pos;
     double seek_to;          /* < 0: none pending */
 
     u8 *frame;               /* latest YV12 frame */
@@ -52,6 +56,11 @@ static X2Video *videos;
 static double now_clock(X2Video *v) {
     if (!v->running) return v->clock_base_pos;
     return v->clock_base_pos + (double)(x2_time_ns() - v->clock_base_ns) / 1e9;
+}
+
+static double game_clock(X2Video *v) {
+    if (!v->running) return v->gclock_base_pos;
+    return v->gclock_base_pos + (double)(x2_guest_ns() - v->gclock_base_ns) / 1e9;
 }
 
 static void ring_push(X2Video *v, const float *s, u32 n) {
@@ -307,6 +316,7 @@ void x2_video_run(X2Video *v) {
     pthread_mutex_lock(&v->lock);
     if (!v->running) {
         v->clock_base_ns = x2_time_ns();
+        v->gclock_base_ns = x2_guest_ns();
         v->running = true;
     }
     if (!v->thread_started) {
@@ -322,6 +332,7 @@ void x2_video_pause(X2Video *v) {
     pthread_mutex_lock(&v->lock);
     if (v->running) {
         v->clock_base_pos = now_clock(v);
+        v->gclock_base_pos = game_clock(v);
         v->running = false;
     }
     pthread_mutex_unlock(&v->lock);
@@ -332,13 +343,15 @@ void x2_video_seek(X2Video *v, double t) {
     v->seek_to = t;
     v->clock_base_pos = t;
     v->clock_base_ns = x2_time_ns();
+    v->gclock_base_pos = t;
+    v->gclock_base_ns = x2_guest_ns();
     pthread_cond_broadcast(&v->cond);
     pthread_mutex_unlock(&v->lock);
 }
 
 double x2_video_position(X2Video *v) {
     pthread_mutex_lock(&v->lock);
-    double p = now_clock(v);
+    double p = game_clock(v);
     pthread_mutex_unlock(&v->lock);
     if (v->duration > 0 && p > v->duration) p = v->duration;
     return p;
@@ -346,7 +359,9 @@ double x2_video_position(X2Video *v) {
 
 bool x2_video_finished(X2Video *v) {
     pthread_mutex_lock(&v->lock);
-    bool done = v->eof && v->ring_w == v->ring_r && (v->duration <= 0 || now_clock(v) >= v->duration - 0.05);
+    /* with a duration, the game's clock alone says when the movie is over: the demuxer's end and
+     * the sound still queued follow the wall clock and the sound card (a netplay desync) */
+    bool done = v->duration > 0 ? game_clock(v) >= v->duration - 0.05 : v->eof && v->ring_w == v->ring_r;
     pthread_mutex_unlock(&v->lock);
     return done;
 }

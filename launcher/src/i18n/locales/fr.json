@@ -414,13 +414,17 @@
     "bestRankOn": "Meilleur rang : {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "Ping :",
-    "liveTitle_one": "{{count}} match en direct",
-    "liveTitle_other": "{{count}} matchs en direct",
-    "liveHint": "Regardez un match en cours : le jeu rattrape le direct (accéléré), puis suit le match avec 1 à 2 secondes de retard. Le match est enregistré dans vos replays.",
+    "liveTitle_one": "{{count}} partie en direct",
+    "liveTitle_other": "{{count}} parties en direct",
+    "liveHint": "Regardez une partie en cours : le jeu rattrape le direct (accéléré), puis la suit avec 1 à 2 secondes de retard. Un match est enregistré dans vos replays.",
     "versus": "contre",
     "watch": "Regarder",
     "watching": "Vous regardez",
-    "watchNoGame": "jeu absent ou pas encore compilé ici"
+    "watchNoGame": "jeu absent ou pas encore compilé ici",
+    "castTitle": "Diffusion",
+    "castLabel": "Diffuser mes parties solo",
+    "castText": "Quand vous jouez seul en étant connecté, les autres joueurs peuvent regarder votre partie en direct depuis le lobby. Sans effet sur les jeux en portage natif.",
+    "soloPlaying": "joue en solo"
   },
   "direct": {
     "title": "Partie directe IP à IP (expérimental)",

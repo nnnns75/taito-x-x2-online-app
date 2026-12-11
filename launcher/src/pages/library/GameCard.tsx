@@ -4,9 +4,8 @@ import { Building2, CalendarDays, Cpu, Gamepad2, Swords, Users } from "lucide-re
 import { JobProgress } from "@/components/common";
 import { FavoriteButton, GameAction, InfoChip, LibraryStatusIcon } from "@/components/games";
 import { useAction, useAppState, useGameArt, useGameMeta, usePlayerCounts } from "@/hooks";
-import { api } from "@/lib";
 import type { GameEntry } from "@/lib";
-import { useUi } from "@/stores";
+import { useLobby, useUi } from "@/stores";
 
 /** A game in the library: its art (ES-DE media or a libretro thumbnail) behind the title, the board,
  *  year and publisher as chips, the status as an icon and the next action. With a controller (or
@@ -18,13 +17,13 @@ export function GameCard({ game }: { game: GameEntry }) {
   const { data } = useAppState();
   const { data: art } = useGameArt(game.id);
   const { data: meta } = useGameMeta(game.id);
-  const launch = useAction(api.launch);
+  const launch = useAction(useLobby((s) => s.play));
   const ref = useRef<HTMLDivElement>(null);
   const info = game.info;
   const players = usePlayerCounts().get(game.id);
   const playable = !!data?.can_play && game.supported && game.found && game.library.state === "ready" && !data.running;
   const open = () => go("game", game.id);
-  const play = () => (playable ? launch.mutate(game.id) : open());
+  const play = () => (playable ? launch.mutate(game) : open());
 
   useEffect(() => {
     const el = ref.current;

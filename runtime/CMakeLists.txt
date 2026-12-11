@@ -51,6 +51,35 @@ add_library(x2rt_common OBJECT
   src/hle/k32_misc.c
   src/hle/extra.c
   src/hle/extra2.c
+  src/xmath/__cos.c
+  src/xmath/__expo2.c
+  src/xmath/__math_divzero.c
+  src/xmath/__math_invalid.c
+  src/xmath/__math_oflow.c
+  src/xmath/__math_uflow.c
+  src/xmath/__math_xflow.c
+  src/xmath/__rem_pio2.c
+  src/xmath/__rem_pio2_large.c
+  src/xmath/__sin.c
+  src/xmath/__tan.c
+  src/xmath/acos.c
+  src/xmath/asin.c
+  src/xmath/atan.c
+  src/xmath/atan2.c
+  src/xmath/cos.c
+  src/xmath/cosh.c
+  src/xmath/exp.c
+  src/xmath/exp_data.c
+  src/xmath/expm1.c
+  src/xmath/log.c
+  src/xmath/log10.c
+  src/xmath/log_data.c
+  src/xmath/pow.c
+  src/xmath/pow_data.c
+  src/xmath/sin.c
+  src/xmath/sinh.c
+  src/xmath/tan.c
+  src/xmath/tanh.c
   src/hle/idmac.c
   src/hle/nesys.c
   src/hle/xact.c
@@ -478,3 +507,7 @@ function(x2_add_android_app)
   endforeach()
   add_custom_target(packs DEPENDS ${outs})
 endfunction()
+
+# xmath : copie de musl, mêmes résultats au bit près sous Linux et Windows (jeu en ligne)
+file(GLOB X2_XMATH_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/xmath/*.c)
+set_source_files_properties(${X2_XMATH_SRCS} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-fast-math;-fno-builtin;-w")

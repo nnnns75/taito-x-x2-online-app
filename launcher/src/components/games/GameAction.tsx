@@ -5,13 +5,14 @@ import { useAction, useAppState } from "@/hooks";
 import { api } from "@/lib";
 import type { GameEntry } from "@/lib";
 import { cn } from "@/lib";
+import { useLobby } from "@/stores";
 
 /** Build, Play or Stop: the game's next step on this computer. */
 export function GameAction({ game, size = "default", tabIndex }: { game: GameEntry; size?: "default" | "lg"; tabIndex?: number }) {
   const { t } = useTranslation();
   const { data } = useAppState();
   const build = useAction(api.buildLibrary);
-  const launch = useAction(api.launch);
+  const launch = useAction(useLobby((s) => s.play));
   const stop = useAction(api.stop);
   if (!data?.can_play || !game.supported) return null;
   const big = size === "lg" ? "h-11 px-5 text-base" : "";
@@ -20,7 +21,7 @@ export function GameAction({ game, size = "default", tabIndex }: { game: GameEnt
   }
   if (game.library.state === "ready") {
     return (
-      <Button tabIndex={tabIndex} className={cn(big, "font-semibold")} disabled={!game.found || !!data.running} onClick={() => launch.mutate(game.id)}>
+      <Button tabIndex={tabIndex} className={cn(big, "font-semibold")} disabled={!game.found || !!data.running} onClick={() => launch.mutate(game)}>
         <Play className="fill-current" /> {t("game.play")}
       </Button>
     );

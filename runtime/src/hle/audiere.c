@@ -37,7 +37,13 @@ typedef struct AStream {
     Pcm *pcm;
     double pos;
     float volume, pan, pitch;
-    bool playing, repeat;
+    bool playing, repeat;  /* playing : ce que le mixage fait entendre */
+    /* ce que voit le jeu (isPlaying, getPosition) : calculé sur l'horloge du jeu, pas sur le mixage
+       réel. Le mixage dépend de la carte son de chaque machine ; en ligne, le jeu retirait ses sons
+       finis à des images différentes d'un côté à l'autre (Chaos Code, désynchronisation). */
+    bool vplay;
+    double vbase; /* position (images audio) au moment vt0 */
+    u64 vt0;
     struct AStream *next;
 } AStream;
 
@@ -222,21 +228,67 @@ static void B_openStream(X2Cpu *c) { RET(stream_new(COM_THIS(ABuffer)->pcm)); }
 
 /* OutputStream */
 #define STREAM AStream *s = COM_THIS(AStream)
-static void O_play(X2Cpu *c) { STREAM; pthread_mutex_lock(&lock); s->playing = true; pthread_mutex_unlock(&lock); }
-static void O_stop(X2Cpu *c) { STREAM; pthread_mutex_lock(&lock); s->playing = false; pthread_mutex_unlock(&lock); }
-static void O_isPlaying(X2Cpu *c) { STREAM; RET(s->playing); }
-static void O_reset(X2Cpu *c) { STREAM; pthread_mutex_lock(&lock); s->pos = 0; pthread_mutex_unlock(&lock); }
-static void O_setRepeat(X2Cpu *c) { STREAM; s->repeat = ARG(1) & 0xff; }
+/* position vue par le jeu ; fin d'un son non répété : arrêt (et silence s'il joue encore) */
+static double vpos(AStream *s) {
+    if (!s->vplay) return s->vbase;
+    u64 now = x2_guest_ns();
+    double p = s->vbase + (double)(now - s->vt0) * 1e-9 * s->pcm->rate * s->pitch;
+    double n = s->pcm->frames;
+    if (n <= 0) return 0;
+    if (p >= n) {
+        if (!s->repeat) {
+            s->vplay = false;
+            s->vbase = 0;
+            pthread_mutex_lock(&lock);
+            s->playing = false;
+            s->pos = 0;
+            pthread_mutex_unlock(&lock);
+            return 0;
+        }
+        p = fmod(p, n);
+    }
+    return p;
+}
+static void vrebase(AStream *s) { /* avant un changement de hauteur, de répétition… */
+    double p = vpos(s);
+    s->vbase = p;
+    if (s->vplay) s->vt0 = x2_guest_ns();
+}
+static void O_play(X2Cpu *c) {
+    STREAM;
+    if (!s->vplay) { s->vplay = true; s->vt0 = x2_guest_ns(); }
+    pthread_mutex_lock(&lock); s->playing = true; pthread_mutex_unlock(&lock);
+}
+static void O_stop(X2Cpu *c) {
+    STREAM;
+    vrebase(s);
+    s->vplay = false;
+    pthread_mutex_lock(&lock); s->playing = false; pthread_mutex_unlock(&lock);
+}
+static void O_isPlaying(X2Cpu *c) { STREAM; vpos(s); RET(s->vplay); }
+static void O_reset(X2Cpu *c) {
+    STREAM;
+    s->vbase = 0;
+    if (s->vplay) s->vt0 = x2_guest_ns();
+    pthread_mutex_lock(&lock); s->pos = 0; pthread_mutex_unlock(&lock);
+}
+static void O_setRepeat(X2Cpu *c) { STREAM; vrebase(s); s->repeat = ARG(1) & 0xff; }
 static void O_getRepeat(X2Cpu *c) { STREAM; RET(s->repeat); }
 static void O_setVolume(X2Cpu *c) { STREAM; s->volume = ARGF(1); }
 static void O_getVolume(X2Cpu *c) { STREAM; FPUSH(s->volume); }
 static void O_setPan(X2Cpu *c) { STREAM; s->pan = ARGF(1); }
 static void O_getPan(X2Cpu *c) { STREAM; FPUSH(s->pan); }
-static void O_setPitch(X2Cpu *c) { STREAM; float p = ARGF(1); s->pitch = p < 0.5f ? 0.5f : p > 2 ? 2 : p; }
+static void O_setPitch(X2Cpu *c) { STREAM; float p = ARGF(1); vrebase(s); s->pitch = p < 0.5f ? 0.5f : p > 2 ? 2 : p; }
 static void O_getPitch(X2Cpu *c) { STREAM; FPUSH(s->pitch); }
 static void O_getLength(X2Cpu *c) { STREAM; RET(s->pcm->frames); }
-static void O_setPosition(X2Cpu *c) { STREAM; pthread_mutex_lock(&lock); s->pos = ARG(1) < s->pcm->frames ? ARG(1) : 0; pthread_mutex_unlock(&lock); }
-static void O_getPosition(X2Cpu *c) { STREAM; RET((u32)s->pos); }
+static void O_setPosition(X2Cpu *c) {
+    STREAM;
+    u32 p = ARG(1) < s->pcm->frames ? ARG(1) : 0;
+    s->vbase = p;
+    if (s->vplay) s->vt0 = x2_guest_ns();
+    pthread_mutex_lock(&lock); s->pos = p; pthread_mutex_unlock(&lock);
+}
+static void O_getPosition(X2Cpu *c) { STREAM; RET((u32)vpos(s)); }
 
 /* AudioDevice: update(), openStream(source), openBuffer(samples, frames, channels, rate, format),
  * getName(), registerCallback, unregisterCallback, clearCallbacks */

@@ -410,13 +410,17 @@
     "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "Ping:",
-    "liveTitle_one": "{{count}} live match",
-    "liveTitle_other": "{{count}} live matches",
-    "liveHint": "Watch a match in progress: the game catches up (fast-forward), then follows the match 1 to 2 seconds behind. The match is saved in your replays.",
+    "liveTitle_one": "ライブ中のゲーム {{count}} 件",
+    "liveTitle_other": "ライブ中のゲーム {{count}} 件",
+    "liveHint": "進行中のゲームを観戦：早送りで追いついた後、1〜2秒遅れで追従します。対戦はリプレイに保存されます。",
     "versus": "vs",
     "watch": "Watch",
     "watching": "Watching",
-    "watchNoGame": "game missing or not compiled here yet"
+    "watchNoGame": "game missing or not compiled here yet",
+    "castTitle": "配信",
+    "castLabel": "ソロプレイを配信する",
+    "castText": "ログイン中に一人でプレイすると、他のプレイヤーがロビーからライブで観戦できます。ネイティブ移植版には影響しません。",
+    "soloPlaying": "ソロプレイ中"
   },
   "direct": {
     "title": "Direct IP match (experimental)",

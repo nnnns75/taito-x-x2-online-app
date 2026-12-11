@@ -11,6 +11,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+#include "../xmath/x2m_det.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -480,7 +481,11 @@ static void c_fopen(X2Cpu *c) {
     x2_host_path(GSTR(ARG(0)), hp, sizeof hp);
     char mode[8] = {0};
     for (int i = 0, k = 0; GSTR(ARG(1))[i] && k < 6; i++)
-        if (strchr("rwab+", GSTR(ARG(1))[i])) mode[k++] = GSTR(ARG(1))[i]; /* drop t / c / n flags */
+        if (strchr("rwa+", GSTR(ARG(1))[i])) mode[k++] = GSTR(ARG(1))[i]; /* drop t / c / n / b flags */
+    /* toujours binaire : sous Windows, le mode texte de la CRT hôte convertit les fins de ligne, et
+       ftell/fread ne donnent plus les mêmes valeurs que sous Linux (désynchronisation en ligne entre
+       un Deck et un PC, Chaos Code) */
+    strcat(mode, "b");
     FILE *f = fopen(hp, mode);
     X2_TRACE("fopen(\"%s\", \"%s\") -> %s", GSTR(ARG(0)), GSTR(ARG(1)), f ? "ok" : "failed");
     if (!f) { RET(0); return; }

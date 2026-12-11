@@ -8,7 +8,7 @@ import { useAppState } from "@/hooks";
 import { RANK_NAMES } from "@/lib/lobby/ranks";
 import { useLobby } from "@/stores";
 
-/** The matches in progress (announced by their host, Player.watch), each with « Watch »: the game
+/** The matches in progress (announced by their host, Player.watch) and the games broadcast by a player alone (WatchInfo.solo), each with « Watch »: the game
  *  starts as a spectator (X2NET_MODE=watch), catches up with the match, then follows it live. Hidden
  *  when there is none (or with a lobby server that does not announce them). */
 export function LiveMatches() {
@@ -32,8 +32,16 @@ export function LiveMatches() {
               <Avatar pseudo={p.pseudo} hash={p.avatarHash} size={32} status="match" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">
-                  {p.pseudo} <span className="text-muted-foreground">({RANK_NAMES[w.ranks[0]] ?? RANK_NAMES[0]})</span> {t("lobby.versus")} {w.opponent}{" "}
-                  <span className="text-muted-foreground">({RANK_NAMES[w.ranks[1]] ?? RANK_NAMES[0]})</span>
+                  {w.solo ? (
+                    <>
+                      {p.pseudo} <span className="text-muted-foreground">{t("lobby.soloPlaying")}</span>
+                    </>
+                  ) : (
+                    <>
+                      {p.pseudo} <span className="text-muted-foreground">({RANK_NAMES[w.ranks[0]] ?? RANK_NAMES[0]})</span> {t("lobby.versus")} {w.opponent}{" "}
+                      <span className="text-muted-foreground">({RANK_NAMES[w.ranks[1]] ?? RANK_NAMES[0]})</span>
+                    </>
+                  )}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground">{gameTitle(data, w.game)}{can ? "" : ` · ${t("lobby.watchNoGame")}`}</span>
               </span>

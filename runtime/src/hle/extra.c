@@ -9,6 +9,7 @@
 #include <string.h>
 #include <strings.h>
 #include <math.h>
+#include "../xmath/x2m_det.h"
 #include <time.h>
 #include <unistd.h>
 

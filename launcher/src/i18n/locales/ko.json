@@ -410,13 +410,17 @@
     "bestRankOn": "Best rank: {{rank}} ({{game}})",
     "rankOn": "{{rank}} · {{game}}",
     "ping": "핑:",
-    "liveTitle_one": "{{count}} live match",
-    "liveTitle_other": "{{count}} live matches",
-    "liveHint": "Watch a match in progress: the game catches up (fast-forward), then follows the match 1 to 2 seconds behind. The match is saved in your replays.",
+    "liveTitle_one": "진행 중인 게임 {{count}}개",
+    "liveTitle_other": "진행 중인 게임 {{count}}개",
+    "liveHint": "진행 중인 게임을 관전합니다. 빨리 감기로 따라잡은 뒤 1~2초 늦게 따라갑니다. 대전은 리플레이에 저장됩니다.",
     "versus": "vs",
     "watch": "Watch",
     "watching": "Watching",
-    "watchNoGame": "game missing or not compiled here yet"
+    "watchNoGame": "game missing or not compiled here yet",
+    "castTitle": "방송",
+    "castLabel": "내 솔로 플레이 방송하기",
+    "castText": "로그인한 상태로 혼자 플레이하면 다른 플레이어가 로비에서 실시간으로 관전할 수 있습니다. 네이티브 이식판에는 적용되지 않습니다.",
+    "soloPlaying": "솔로 플레이 중"
   },
   "direct": {
     "title": "Direct IP match (experimental)",
