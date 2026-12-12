@@ -522,6 +522,43 @@ static void sstream_default(X2Cpu *c) { sstream_ctor(c, 1); }
 #define SB_ "?$basic_streambuf@DU?$char_traits@D@std@@@std@@"
 #define SBW "?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@"
 #define IS "?$basic_istream@DU?$char_traits@D@std@@@std@@"
+/* ---- what The Rumble Fish 2 adds --------------------------------------------------------- */
+static void this_ret(X2Cpu *c) { RET(c->ecx); }
+static void c_str_a(X2Cpu *c) { RET(s_ptr(c->ecx, 1)); }
+static void c_str_w(X2Cpu *c) { RET(s_ptr(c->ecx, 2)); }
+static void empty_any(X2Cpu *c) { RET(s_len(c->ecx) == 0); }
+static void length_any(X2Cpu *c) { RET(s_len(c->ecx)); }
+static void max_size_w(X2Cpu *c) { RET(0x7FFFFFFF); }
+static void clear_w(X2Cpu *c) { s_term(c->ecx, 2, 0); }
+static void alloc_allocate_w(X2Cpu *c) { RET(crt_alloc(2 * ARG(0))); }
+static void push_back_w(X2Cpu *c) {
+    u16 ch = (u16)ARG(0);
+    s_append(c->ecx, 2, &ch, 1);
+}
+static void find_w(X2Cpu *c) { /* (wchar_t, pos) */
+    u32 s = c->ecx, len = s_len(s), p = s_ptr(s, 2);
+    for (u32 i = ARG(1); i < len; i++)
+        if (RD16(p + 2 * i) == (u16)ARG(0)) { RET(i); return; }
+    RET(0xFFFFFFFFu);
+}
+static void substr_w(X2Cpu *c) { /* (ret, pos, count) */
+    u32 s = c->ecx, r = ARG(0), pos = ARG(1), n = ARG(2), len = s_len(s);
+    if (pos > len) pos = len;
+    if (n > len - pos) n = len - pos;
+    s_init(r, 2);
+    s_set(r, 2, X2P(s_ptr(s, 2) + 2 * pos), n);
+    RET(r);
+}
+static void add_c_a(X2Cpu *c) { s_append(c->ecx, 1, X2P(ARG(0)), c_len(ARG(0), 1)); RET(c->ecx); }
+static void add_s_w(X2Cpu *c) { s_append(c->ecx, 2, X2P(s_ptr(ARG(0), 2)), s_len(ARG(0))); RET(c->ecx); }
+static void plus_cs_a(X2Cpu *c) { /* (ret, const char *, const string &) */
+    u32 r = ARG(0);
+    s_init(r, 1);
+    s_set(r, 1, X2P(ARG(1)), c_len(ARG(1), 1));
+    s_append(r, 1, X2P(s_ptr(ARG(2), 1)), s_len(ARG(2)));
+    RET(r);
+}
+
 const X2Hle x2_hle_msvcp90[] = {
     /* basic_string<char> */
     {"??0" S "QAE@XZ", ctor0_a, 0},
@@ -616,5 +653,28 @@ const X2Hle x2_hle_msvcp90[] = {
     {"?sputc@" SBW "QAEG_W@Z", sb_sputc_w, 1},
     {"?sputn@" SB_ "QAEHPBDH@Z", sb_sputn, 2},
     {"?uncaught_exception@std@@YA_NXZ", ret0, -1},
+    {"??0?$allocator@_W@std@@QAE@ABV01@@Z", this_ret, 1},
+    {"??0?$allocator@_W@std@@QAE@XZ", this_ret, 0},
+    {"??0?$_String_val@_WV?$allocator@_W@std@@@std@@IAE@V?$allocator@_W@1@@Z", this_ret, 1},
+    {"??A" W "QBEAB_WI@Z", index_w, 1},
+    {"?c_str@" S "QBEPBDXZ", c_str_a, 0},
+    {"?c_str@" W "QBEPB_WXZ", c_str_w, 0},
+    {"?empty@" S "QBE_NXZ", empty_any, 0},
+    {"?empty@" W "QBE_NXZ", empty_any, 0},
+    {"?size@" S "QBEIXZ", length_any, 0},
+    {"?size@" W "QBEIXZ", length_any, 0},
+    {"?length@" W "QBEIXZ", length_any, 0},
+    {"?max_size@?$allocator@_W@std@@QBEIXZ", max_size_w, 0},
+    {"?clear@" W "QAEXXZ", clear_w, 0},
+    {"?allocate@?$allocator@_W@std@@QAEPA_WI@Z", alloc_allocate_w, 1},
+    {"?deallocate@?$allocator@_W@std@@QAEXPA_WI@Z", alloc_deallocate, 2},
+    {"?assign@" S "QAEAAV12@PBD@Z", assign_c_a, 1},
+    {"?push_back@" W "QAEX_W@Z", push_back_w, 1},
+    {"?find@" W "QBEI_WI@Z", find_w, 2},
+    {"?substr@" W "QBE?AV12@II@Z", substr_w, 3},
+    {"??Y" S "QAEAAV01@PBD@Z", add_c_a, 1},
+    {"??Y" W "QAEAAV01@ABV01@@Z", add_s_w, 1},
+    {"??$?HDU?$char_traits@D@std@@V?$allocator@D@1@@std@@YA?A" SA "PBDABV10@@Z", plus_cs_a, -1},
+    {"?npos@" W "2IB", d_npos, X2_HLE_DATA},
     {NULL, NULL, 0},
 };

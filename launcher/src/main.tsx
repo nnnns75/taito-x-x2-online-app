@@ -6,10 +6,11 @@ import "@/i18n";
 import { App } from "@/App";
 import { Toaster, TooltipProvider } from "@/components/ui";
 import { queryClient } from "@/lib";
-import { applySkin, storedSkin } from "@/stores/ui";
+import { applyLayout, applySkin, storedLayout, storedSkin } from "@/stores/ui";
 
 document.documentElement.classList.add("dark");
 applySkin(storedSkin());
+applyLayout(storedLayout());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

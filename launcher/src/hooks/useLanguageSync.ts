@@ -11,5 +11,7 @@ export function useLanguageSync() {
     const language = resolveLanguage(wanted);
     if (i18n.language !== language) i18n.changeLanguage(language);
     document.documentElement.lang = language;
+    // Arabic reads right to left: the pages, rows and tabs follow (the sidebar stays at the left)
+    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
   }, [wanted]);
 }

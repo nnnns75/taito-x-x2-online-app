@@ -7,6 +7,32 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.5 - 2026-12-12 (nnnns75)
+
+### Nouveaux jeux (NESiCAxLive)
+- Rastan Saga, The Rumble Fish 2, Samurai Spirits Sen (NESiCA), Battle Fantasia, Daemon Bride.
+
+### Section KONAMI (Linux / Steam Deck)
+- Nouvelle section de la bibliothèque : GTI Club: Supermini Festa!, Silent Hill: The Arcade, Otomedius,
+  Metal Gear Arcade, Battle Gear 4 Tuned.
+- Ces jeux ne sont pas recompilés par le launcher. `konami/installer.sh <dossier>` (fourni dans le
+  paquet Linux) prépare leur lancement : port natif d'Otomedius
+  ([nicobm/otomedius-recomp](https://github.com/nicobm/otomedius-recomp), MIT) et, pour les autres,
+  [Windows Arcade Loader](https://github.com/aderumier/windowsarcadeloader) (GPL-3.0, sous Wine).
+  Aucun fichier de jeu n'est fourni.
+- Démarrage vérifié sur Steam Deck : GTI Club, Silent Hill, Battle Gear 4 Tuned, Otomedius.
+  Metal Gear Arcade ne fonctionne pas encore (bloqué au démarrage).
+
+### Launcher
+- Disposition « menu horizontal » façon jeu de combat (bêta), À propos > Disposition du menu.
+- Langue arabe (affichage de droite à gauche).
+
+### Moteur
+- 2D absente de certains jeux (sommets déjà transformés) ; décors manquants dans Ikaruga (chapitres
+  3 à 5) ; textes en charabia dans Ikaruga (choix du chapitre).
+
+En ligne, les deux joueurs (et les spectateurs) doivent avoir la 0.9.5.
+
 ## 0.9.4 - 2026-12-11 (nnnns75)
 
 - **En ligne, même partie entre Linux (Steam Deck) et Windows** : plusieurs sources de désynchronisation

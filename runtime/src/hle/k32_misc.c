@@ -26,6 +26,8 @@ static const FakeModule fake_modules[] = {
     {"idmacdrv32.dll", 0x4A700000u}, {"d3dx9_42.dll", 0x4A800000u}, {"d3dx9d_42.dll", 0x4A900000u},
     {"d3dx9_40.dll", 0x4AA00000u},   {"d3dx9_43.dll", 0x4AB00000u}, {"d3dx9d_43.dll", 0x4AC00000u},
     {"psapi.dll", 0x76BF0000u},      {"xinput1_3.dll", 0x4AD00000u}, {"wmvcore.dll", 0x4AE00000u},
+    {"d3dx9_27.dll", 0x4AF00000u},   {"d3dx9_32.dll", 0x4B000000u},
+    {"dsound.dll", 0x4B100000u},
 };
 
 static const char *base_name(const char *p) {
@@ -682,6 +684,14 @@ static void RaiseException(X2Cpu *c) {
             x2_log("run-time check failure reported by the game (called from %08x)", RD32(c->esp));
         }
         return;
+    }
+    if (code == 0xE06D7363u && ARG(2) >= 3) { /* a C++ throw: its type and the call chain */
+        u32 a = ARG(3), info = RD32(a + 8), type = info ? RD32(RD32(RD32(info + 0xc) + 4) + 4) : 0;
+        char chain[256] = "";
+        for (u32 f = c->ebp, i = 0; f && i < 10; f = RD32(f), i++)
+            snprintf(chain + strlen(chain), sizeof chain - strlen(chain), " %08x", RD32(f + 4));
+        x2_log("C++ exception %s (object %08x: %08x %08x), frames:%s", type ? GSTR(type + 8) : "?", RD32(a + 4),
+               RD32(RD32(a + 4)), RD32(RD32(a + 4) + 4), chain);
     }
     /* TODO: SEH dispatch through the fs:[0] chain. Needs non-local host stack
      * unwinding to land in __except blocks; not required for normal play. */

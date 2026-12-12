@@ -291,3 +291,183 @@
 [data-skin="taito"] .controls-panel .divide-border\/60 > :not(:last-child) {
   border-color: rgb(230 0 18 / 0.15);
 }
+
+/* ---- layout "sf6" (beta, chosen in About): a fighting game's main menu ---- */
+/* Its colours follow the launcher's theme: --sf-bg veils the key art, --sf-accent2 fills what is
+ * chosen (with --sf-on-accent2 on it), --sf-accent is the offset shadow behind */
+:root[data-layout="sf6"] {
+  --sf-accent: #ff2d78;
+  --sf-accent2: #ffe14d;
+  --sf-on-accent2: #000;
+  --sf-bg: #000;
+}
+/* Taito Station: white and red */
+:root[data-layout="sf6"][data-skin="taito"] {
+  --sf-accent: #7a0009;
+  --sf-accent2: #e60012;
+  --sf-on-accent2: #fff;
+  --sf-bg: #fff;
+}
+/* an arcade cabinet's theme (About > Theme): its own colours */
+:root[data-layout="sf6"][data-x2theme] {
+  --sf-accent: var(--ring);
+  --sf-accent2: var(--primary);
+  --sf-on-accent2: var(--primary-foreground);
+  --sf-bg: var(--background);
+}
+[data-layout="sf6"] .sf-top {
+  background: linear-gradient(to bottom, var(--sf-bg), color-mix(in srgb, var(--sf-bg) 86%, transparent) 60%, color-mix(in srgb, var(--sf-bg) 66%, transparent));
+}
+[data-layout="sf6"] .sf-foot {
+  background: linear-gradient(to top, color-mix(in srgb, var(--sf-bg) 92%, transparent), transparent);
+  color: var(--foreground);
+}
+[data-layout="sf6"] .sf-backdrop {
+  background: var(--sf-bg);
+}
+[data-layout="sf6"] .sf-veil {
+  background:
+    linear-gradient(to top, var(--sf-bg), color-mix(in srgb, var(--sf-bg) 12%, transparent) 50%, color-mix(in srgb, var(--sf-bg) 30%, transparent)),
+    linear-gradient(to right, color-mix(in srgb, var(--sf-bg) 86%, transparent), color-mix(in srgb, var(--sf-bg) 45%, transparent) 50%, transparent);
+}
+/* a light theme needs more veil: its text is dark */
+[data-layout="sf6"]:is([data-skin="taito"]:not([data-x2theme]), [data-x2theme="astro"]) .sf-veil {
+  background: linear-gradient(to right, color-mix(in srgb, var(--sf-bg) 94%, transparent), color-mix(in srgb, var(--sf-bg) 80%, transparent) 60%, color-mix(in srgb, var(--sf-bg) 55%, transparent));
+}
+[data-layout="sf6"] :is(.arcade-grid, .taito-hide) {
+  display: none;
+}
+/* the current tab: a slanted block of colour, a second one offset behind it like a print misregister */
+[data-layout="sf6"] .sf-tab-on {
+  color: var(--sf-on-accent2);
+  background: var(--sf-accent2);
+  box-shadow: 6px 4px 0 var(--sf-accent);
+}
+[data-layout="sf6"] .sf-tab:not(.sf-tab-on):focus-visible,
+[data-pad][data-layout="sf6"] .sf-tab:not(.sf-tab-on):focus {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+/* the key art: a short fade (opacity only: the launcher may be drawing without the GPU) */
+@keyframes sf-hero-in {
+  from { opacity: 0; }
+  to { opacity: 0.8; }
+}
+[data-layout="sf6"] .sf-hero {
+  opacity: 0.8;
+  animation: sf-hero-in 0.2s ease-out;
+}
+/* no blurred glass: it is recomputed at every frame of a scroll */
+[data-layout="sf6"] * {
+  backdrop-filter: none !important;
+}
+[data-layout="sf6"] .sf-stripes {
+  background-image: repeating-linear-gradient(-60deg, transparent 0 22px, color-mix(in srgb, var(--foreground) 3%, transparent) 22px 24px);
+}
+/* the library's sections: one row each that scrolls sideways, cards the shape of their art */
+[data-layout="sf6"] .sf-rowbox {
+  position: relative;
+}
+[data-layout="sf6"] .sf-row {
+  display: flex;
+  gap: 1.1rem;
+  overflow-x: auto;
+  scroll-padding-inline: 4rem;
+  padding: 0.9rem 0.6rem 1.3rem;
+  scrollbar-width: none;
+}
+[data-layout="sf6"] .sf-row::-webkit-scrollbar {
+  display: none;
+}
+[data-layout="sf6"] .sf-row > [data-card] {
+  flex: 0 0 22rem;
+  aspect-ratio: 16 / 9;
+  min-height: 12.4rem;
+  border-radius: 0.75rem;
+  border: 3px solid rgb(255 255 255 / 0.14);
+  background: #0a070c;
+  transition: transform 0.12s ease-out, border-color 0.12s;
+}
+[data-layout="sf6"] .sf-row > [data-card] > img {
+  transform: none;
+  transition: none;
+}
+[data-layout="sf6"] .sf-row > [data-card] .font-display {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1rem;
+}
+[data-layout="sf6"] .sf-row > [data-card]:is(:hover, :focus) {
+  border-color: var(--sf-accent2);
+  box-shadow: 6px 6px 0 var(--sf-accent);
+  transform: translateY(-5px);
+  z-index: 1;
+}
+/* the arrows: there is more that way */
+[data-layout="sf6"] .sf-arrow {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: var(--sf-accent2);
+  color: var(--sf-on-accent2);
+  box-shadow: 4px 4px 0 var(--sf-accent);
+}
+[data-layout="sf6"] .sf-arrow svg {
+  width: 2rem;
+  height: 2rem;
+  stroke-width: 3.5;
+}
+[data-layout="sf6"] :is(.sf-arrow-left, .sf-arrow-right) {
+  top: calc(50% - 2.2rem);
+  width: 2.6rem;
+  height: 4rem;
+  border-radius: 0.4rem;
+}
+[data-layout="sf6"] .sf-arrow-left {
+  left: -0.9rem;
+}
+[data-layout="sf6"] .sf-arrow-right {
+  right: -0.9rem;
+}
+[data-layout="sf6"] :is(.sf-arrow-up, .sf-arrow-down) {
+  position: fixed;
+  left: calc(50% - 2rem);
+  width: 4rem;
+  height: 2rem;
+  border-radius: 0.4rem;
+}
+[data-layout="sf6"] .sf-arrow-up {
+  top: 5.6rem;
+}
+[data-layout="sf6"] .sf-arrow-down {
+  bottom: 3rem;
+}
+[data-layout="sf6"] main h2 {
+  font-style: italic;
+  font-weight: 900;
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+  color: var(--foreground);
+  border-inline-start: 6px solid var(--sf-accent);
+  padding-inline-start: 0.6rem;
+}
+/* the page's title: big, slanted, a fighting game's mode name */
+[data-layout="sf6"] main h1 {
+  font-size: 2.6rem;
+  font-weight: 900;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  text-shadow: 4px 4px 0 var(--sf-accent);
+}
+/* Taito Station's dotted title face: a heavy offset shadow blurs it */
+[data-layout="sf6"][data-skin="taito"]:not([data-x2theme]) main h1 {
+  text-shadow: none;
+  font-style: normal;
+  color: var(--primary);
+}

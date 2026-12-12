@@ -70,6 +70,7 @@
     "sections": {
       "fighting": "Versus fighting",
       "shmup": "Shmup",
+      "konami": "KONAMI",
       "other": "기타",
       "favorites": "즐겨찾기",
       "popular": "온라인 인기"
@@ -311,7 +312,10 @@
     "data": "데이터 폴더",
     "skin": "모양",
     "skinTaito": "타이토 스테이션",
-    "skinNight": "밤의 오락실"
+    "skinNight": "밤의 오락실",
+    "layout": "메뉴 레이아웃",
+    "layoutClassic": "클래식 (사이드바)",
+    "layoutSf6": "격투 게임 스타일 가로형 (베타)"
   },
   "updates": {
     "title": "업데이트",
@@ -481,5 +485,11 @@
     "noRank": "unranked",
     "noGame": "This game is no longer in the library",
     "watched": "as spectator"
+  },
+  "sf6": {
+    "play": "플레이",
+    "details": "상세",
+    "back": "뒤로",
+    "tabs": "탭"
   }
 }

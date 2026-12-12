@@ -53,7 +53,19 @@ export function useControllerNav() {
       }
     };
     let returnTo: HTMLElement | null = null; // where the focus was in the page
+    // the sf6 layout (beta): no sidebar to show; LB / RB (PageUp / PageDown) go from tab to tab
+    const sf6 = () => useUi.getState().layout === "sf6" && !narrow();
+    const cycleTab = (step: number) => {
+      if (!sf6()) return;
+      const tabs = [...document.querySelectorAll<HTMLElement>("[data-toptab]")];
+      if (!tabs.length) return;
+      const cur = tabs.findIndex((b) => b.getAttribute("aria-current") === "page");
+      tabs[(cur + step + tabs.length) % tabs.length].click();
+      started = false;
+      later(() => focusPage(null));
+    };
     const openMenu = () => {
+      if (sf6()) return;
       const ui = useUi.getState();
       if (!ui.menuHidden || ui.menuPeek || narrow()) return;
       const cur = document.activeElement as HTMLElement | null;
@@ -72,6 +84,7 @@ export function useControllerNav() {
     };
     // Y: shows or hides the menu
     const toggleMenu = () => {
+      if (sf6()) return;
       const ui = useUi.getState();
       if (narrow() || closeMenu(true)) return;
       if (ui.menuHidden) return openMenu();
@@ -152,6 +165,9 @@ export function useControllerNav() {
         usingPad(); // the arrow keys too: one highlight style, never the outline
         if (!e.code) controllerSeen(); // Android's d-pad keys (a controller) carry no code; arrow keys do
         move(dir);
+      } else if ((e.key === "PageUp" || e.key === "PageDown") && sf6() && !typing(document.activeElement)) {
+        e.preventDefault();
+        cycleTab(e.key === "PageUp" ? -1 : 1);
       } else if (e.key === "Enter" && lastPad.dir === "a" && performance.now() - lastPad.at < DUP_MS) {
         e.preventDefault(); // the pad's A, already pressed
       }
@@ -178,11 +194,13 @@ export function useControllerNav() {
         if (p.buttons[2]?.pressed) on.add("x");
         if (p.buttons[1]?.pressed) on.add("b");
         if (p.buttons[3]?.pressed) on.add("y");
+        if (p.buttons[4]?.pressed) on.add("lb");
+        if (p.buttons[5]?.pressed) on.add("rb");
       }
       for (const c of [...held.keys()]) if (!on.has(c)) held.delete(c);
       for (const c of on) {
         const next = held.get(c);
-        if (next !== undefined && (c === "a" || c === "b" || c === "x" || c === "y" || now < next)) continue;
+        if (next !== undefined && (c === "a" || c === "b" || c === "x" || c === "y" || c === "lb" || c === "rb" || now < next)) continue;
         held.set(c, now + (next === undefined ? FIRST_REPEAT : REPEAT));
         usingPad();
         controllerSeen();
@@ -191,6 +209,7 @@ export function useControllerNav() {
         else if (c === "x") activate("padsecondary");
         else if (c === "b") back();
         else if (c === "y") toggleMenu();
+        else if (c === "lb" || c === "rb") cycleTab(c === "lb" ? -1 : 1);
         else if (!(lastKey.dir === c && now - lastKey.at < DUP_MS)) move(c as Dir); // its key came first
       }
     };

@@ -203,8 +203,17 @@ static void out_put(Out *o, const char *s, size_t n) {
     o->len += n;
     o->buf[o->len] = 0;
 }
-/* formats fmt with the variable arguments at guest address ap; caller frees */
-static char *vformat(const char *fmt, u32 ap, size_t *len_out) {
+/* one UTF-16 code unit as UTF-8 (a lone surrogate too: put_wide only reverses it) */
+static size_t utf8_unit(char *o, u32 u) {
+    if (u < 0x80) { o[0] = (char)u; return 1; }
+    if (u < 0x800) { o[0] = (char)(0xC0 | u >> 6); o[1] = (char)(0x80 | (u & 63)); return 2; }
+    o[0] = (char)(0xE0 | u >> 12); o[1] = (char)(0x80 | ((u >> 6) & 63)); o[2] = (char)(0x80 | (u & 63));
+    return 3;
+}
+/* formats fmt with the variable arguments at guest address ap; caller frees. wout: for the wide
+   printfs (wfmt, put_wide), text is carried as UTF-8 so that UTF-16 characters keep all 16 bits
+   (Ikaruga's "chapter select" line came out as the low bytes: Áã×¿ü...) */
+static char *vformat_x(const char *fmt, u32 ap, size_t *len_out, bool wout) {
     Out o = {calloc(1, 64), 0, 64};
     for (const char *p = fmt; *p;) {
         if (*p != '%') {
@@ -273,7 +282,11 @@ static char *vformat(const char *fmt, u32 ap, size_t *len_out) {
                     n = snprintf(tmp, sizeof tmp, spec, half ? (unsigned short)v : v);
                 }
                 break;
-            case 'c':
+            case 'c': case 'C':
+                if (wout) { /* wide printf: C = a wchar_t (wfmt swaps c and C), c = a byte as Latin-1 */
+                    n = (int)utf8_unit(tmp, conv == 'C' ? RD32(ap) & 0xFFFF : (u8)RD32(ap)); ap += 4;
+                    break;
+                }
                 spec[k++] = 'c'; spec[k] = 0;
                 n = snprintf(tmp, sizeof tmp, spec, (int)(u8)RD32(ap)); ap += 4;
                 break;
@@ -291,12 +304,22 @@ static char *vformat(const char *fmt, u32 ap, size_t *len_out) {
                 char *host = NULL;
                 if (!s) {
                     host = strdup("(null)");
-                } else if (wide) { /* UTF-16 to Latin-1 */
+                } else if (wide) { /* UTF-16 to Latin-1 (narrow printf) or UTF-8 (wide printf) */
                     u32 len = 0;
                     while (RD16(s + 2 * len)) len++;
-                    host = malloc(len + 1);
-                    for (u32 i = 0; i < len; i++) host[i] = (char)RD16(s + 2 * i);
-                    host[len] = 0;
+                    host = malloc(3 * (size_t)len + 1);
+                    size_t j = 0;
+                    for (u32 i = 0; i < len; i++) {
+                        if (wout) j += utf8_unit(host + j, RD16(s + 2 * i));
+                        else host[j++] = (char)RD16(s + 2 * i);
+                    }
+                    host[j] = 0;
+                } else if (wout) { /* a narrow string into a wide printf: bytes as Latin-1 */
+                    const char *g = GSTR(s);
+                    size_t len = strlen(g), j = 0;
+                    host = malloc(2 * len + 1);
+                    for (size_t i = 0; i < len; i++) j += utf8_unit(host + j, (u8)g[i]);
+                    host[j] = 0;
                 } else {
                     host = strdup(GSTR(s));
                 }
@@ -323,6 +346,7 @@ static char *vformat(const char *fmt, u32 ap, size_t *len_out) {
     if (len_out) *len_out = o.len;
     return o.buf;
 }
+static char *vformat(const char *fmt, u32 ap, size_t *len_out) { return vformat_x(fmt, ap, len_out, false); }
 /* writes s into guest buffer dst (at most cap bytes with the NUL; cap 0 = unbounded) */
 static u32 put_guest(u32 dst, const char *s, size_t len, u32 cap) {
     if (cap && len >= cap) len = cap - 1;
@@ -726,41 +750,64 @@ static void c_wcscat_s(X2Cpu *c) { /* (dst, size, src) */
     }
     RET(0);
 }
-/* a UTF-16 format as a narrow one (ASCII), its %s as wide strings */
+/* a UTF-16 format as a narrow one (UTF-8, for vformat_x with wout), its %s as wide strings */
 static char *wfmt(u32 w) {
     u32 n = 0;
     while (RD16(w + 2 * n)) n++;
-    char *f = malloc(n + 1);
+    char *f = malloc(3 * (size_t)n + 1);
     bool in = false;
+    size_t j = 0;
     for (u32 i = 0; i < n; i++) {
-        char ch = (char)RD16(w + 2 * i);
-        if (in && strchr("diouxXcCeEfgGaApnsS", ch)) { in = false; if (ch == 's') ch = 'S'; else if (ch == 'S') ch = 's'; }
+        u32 u = RD16(w + 2 * i);
+        if (u >= 0x80) { in = false; j += utf8_unit(f + j, u); continue; }
+        char ch = (char)u;
+        if (in && strchr("diouxXcCeEfgGaApnsS", ch)) { in = false; if (ch == 's') ch = 'S'; else if (ch == 'S') ch = 's'; else if (ch == 'c') ch = 'C'; else if (ch == 'C') ch = 'c'; }
         else if (ch == '%') in = !in;
-        f[i] = ch;
+        f[j++] = ch;
     }
-    f[n] = 0;
+    f[j] = 0;
     return f;
 }
+/* UTF-8 from vformat_x(wout) back to UTF-16 code units; returns their number */
+static size_t utf8_units(const char *s, size_t len, u16 *out) {
+    size_t n = 0;
+    for (size_t i = 0; i < len;) {
+        u8 b = (u8)s[i];
+        u32 u;
+        if (b >= 0xE0 && i + 2 < len) u = (u32)(b & 15) << 12 | (u32)((u8)s[i + 1] & 63) << 6 | ((u8)s[i + 2] & 63), i += 3;
+        else if (b >= 0xC0 && i + 1 < len) u = (u32)(b & 31) << 6 | ((u8)s[i + 1] & 63), i += 2;
+        else u = b, i++;
+        out[n++] = (u16)u;
+    }
+    return n;
+}
 static u32 put_wide(u32 dst, const char *s, size_t len, u32 cap) {
+    u16 *w = malloc((len + 1) * sizeof *w);
+    len = utf8_units(s, len, w);
     if (cap && len >= cap) len = cap - 1;
-    for (size_t i = 0; i < len; i++) WR16(dst + 2 * (u32)i, (u8)s[i]);
+    for (size_t i = 0; i < len; i++) WR16(dst + 2 * (u32)i, w[i]);
     WR16(dst + 2 * (u32)len, 0);
+    free(w);
     return (u32)len;
 }
 void x2_wvsprintfW(X2Cpu *c) { /* user32 wvsprintfW(buf, fmt, va): at most 1024 characters */
     size_t n;
-    char *f = wfmt(ARG(1)), *s = vformat(f, ARG(2), &n);
+    char *f = wfmt(ARG(1)), *s = vformat_x(f, ARG(2), &n, true);
     RET(put_wide(ARG(0), s, n, 1025));
     free(s), free(f);
 }
 static void c_vsnwprintf_s(X2Cpu *c) { /* (buf, size, count, fmt, va) */
     size_t n;
-    char *f = wfmt(ARG(3)), *s = vformat(f, ARG(4), &n);
+    char *f = wfmt(ARG(3)), *s = vformat_x(f, ARG(4), &n, true);
     u32 cap = ARG(1), cnt = ARG(2);
-    if (cnt != 0xFFFFFFFFu && n > cnt) n = cnt;
-    if (n >= cap) { if (cap) put_wide(ARG(0), s, cap - 1, cap); RET((u32)-1); }
-    else RET(put_wide(ARG(0), s, n, cap));
-    free(s), free(f);
+    u16 *w = malloc((n + 1) * sizeof *w);
+    size_t units = utf8_units(s, n, w); /* counts are in characters */
+    if (cnt != 0xFFFFFFFFu && units > cnt) units = cnt;
+    u32 keep = units >= cap ? (cap ? cap - 1 : 0) : (u32)units;
+    for (u32 i = 0; i < keep && cap; i++) WR16(ARG(0) + 2 * i, w[i]);
+    if (cap) WR16(ARG(0) + 2 * keep, 0);
+    RET(units >= cap ? (u32)-1 : (u32)units);
+    free(w), free(s), free(f);
 }
 static void snprintf_s_common(X2Cpu *c, u32 buf, u32 cap, u32 cnt, u32 fmt, u32 ap) {
     size_t n;
@@ -1028,6 +1075,185 @@ static void c_system(X2Cpu *c) {
 }
 
 
+/* ---- MSVCR90 (The Rumble Fish 2) ------------------------------------------------------ */
+#include <sys/stat.h>
+#include <wctype.h>
+MATH1(sin, sin(x))
+MATH1(cos, cos(x))
+MATH1(asin, asin(x))
+MATH1(acos, acos(x))
+MATH1(fabs, fabs(x))
+MATH1(log10_d, log10(x))
+static void c_atan2_d(X2Cpu *c) { FPUSH(atan2(darg(c, 0), darg(c, 2))); }
+static void c_abs(X2Cpu *c) { RET((u32)abs((s32)ARG(0))); }
+static void c_finite(X2Cpu *c) { RET(isfinite(darg(c, 0)) != 0); }
+static void c_isnan_d(X2Cpu *c) { RET(isnan(darg(c, 0)) != 0); }
+static void c_fpclass(X2Cpu *c) { /* _FPCLASS_* */
+    double x = darg(c, 0);
+    int neg = signbit(x) != 0;
+    switch (fpclassify(x)) {
+    case FP_NAN: RET(2); break;
+    case FP_INFINITE: RET(neg ? 4 : 0x200); break;
+    case FP_ZERO: RET(neg ? 0x20 : 0x40); break;
+    case FP_SUBNORMAL: RET(neg ? 0x10 : 0x80); break;
+    default: RET(neg ? 8 : 0x100); break;
+    }
+}
+static void c_ftol(X2Cpu *c) { /* ST0 -> edx:eax, truncated */
+    u64 v = (u64)(long long)ST(0);
+    FPOP();
+    c->edx = (u32)(v >> 32);
+    RET((u32)v);
+}
+static void c_controlfp(X2Cpu *c) { RET(0x9001F); }
+static void c_aligned_malloc(X2Cpu *c) { /* (size, alignment): the block's address is kept below */
+    u32 a = ARG(1) < 4 ? 4 : ARG(1);
+    u32 raw = x2_heap_alloc(heap(), ARG(0) + a + 4, false);
+    if (!raw) { RET(0); return; }
+    u32 p = (raw + 4 + a - 1) / a * a;
+    WR32(p - 4, raw);
+    RET(p);
+}
+static void c_aligned_free(X2Cpu *c) {
+    if (ARG(0)) x2_heap_free(heap(), RD32(ARG(0) - 4));
+}
+static void set_errno(int e) { /* the guest's errno (MSVC's ENOENT, EACCES and EEXIST are the host's) */
+    if (!errno_var) errno_var = x2_galloc(4);
+    WR32(errno_var, (u32)e);
+}
+static void c_access(X2Cpu *c) {
+    char hp[1100];
+    x2_host_path(GSTR(ARG(0)), hp, sizeof hp);
+    int r = access(hp, 0);
+    if (r) set_errno(errno);
+    RET(r ? (u32)-1 : 0);
+}
+static void c_mkdir(X2Cpu *c) {
+    char hp[1100];
+    x2_host_path(GSTR(ARG(0)), hp, sizeof hp);
+#ifdef _WIN32
+    int r = mkdir(hp);
+#else
+    int r = mkdir(hp, 0777);
+#endif
+    if (r) set_errno(errno);
+    RET((u32)r);
+}
+static void c_fileno(X2Cpu *c) {
+    for (int i = 0; i < MAX_FILES; i++)
+        if (ARG(0) && files[i].guest == ARG(0)) { RET((u32)i + 3); return; }
+    RET((u32)-1);
+}
+static void c_filelength(X2Cpu *c) {
+    u32 i = ARG(0) - 3;
+    if (i >= MAX_FILES || !files[i].host) { RET((u32)-1); return; }
+    long at = ftell(files[i].host);
+    fseek(files[i].host, 0, SEEK_END);
+    long n = ftell(files[i].host);
+    fseek(files[i].host, at, SEEK_SET);
+    RET((u32)n);
+}
+static void c_beginthread(X2Cpu *c) { /* (start, stack, arg) */
+    X2Thread *t = x2_thread_create(ARG(0), ARG(2), ARG(1), true);
+    x2_thread_resume(t);
+    RET(t->handle);
+}
+static void c_stamp(X2Cpu *c, const char *fmt) { /* _strdate / _strtime: a 9-byte buffer */
+    time_t t = time(NULL);
+    char s[16];
+    strftime(s, sizeof s, fmt, localtime(&t));
+    memcpy(X2P(ARG(0)), s, 9);
+    RET(ARG(0));
+}
+static void c_strdate(X2Cpu *c) { c_stamp(c, "%m/%d/%y"); }
+static void c_strtime(X2Cpu *c) { c_stamp(c, "%H:%M:%S"); }
+static void c_strdup(X2Cpu *c) {
+    u32 n = (u32)strlen(GSTR(ARG(0))) + 1, p = x2_heap_alloc(heap(), n, false);
+    if (p) memcpy(X2P(p), X2P(ARG(0)), n);
+    RET(p);
+}
+static u32 wlen(u32 p) {
+    u32 n = 0;
+    while (RD16(p + 2 * n)) n++;
+    return n;
+}
+static void c_wcslen(X2Cpu *c) { RET(wlen(ARG(0))); }
+static void c_wcscat(X2Cpu *c) {
+    u32 n = wlen(ARG(0));
+    memmove(X2P(ARG(0) + 2 * n), X2P(ARG(1)), 2 * (wlen(ARG(1)) + 1));
+    RET(ARG(0));
+}
+static void c_wcscpy_s(X2Cpu *c) { /* (dst, size, src) */
+    u32 n = wlen(ARG(2)) + 1;
+    if (n > ARG(1)) { if (ARG(1)) WR16(ARG(0), 0); RET(34); return; }
+    memmove(X2P(ARG(0)), X2P(ARG(2)), 2 * n);
+    RET(0);
+}
+static void c_wcstoul(X2Cpu *c) { /* (s, end, base) */
+    char a[64];
+    u32 i = 0;
+    for (; i < sizeof a - 1 && RD16(ARG(0) + 2 * i); i++) a[i] = RD16(ARG(0) + 2 * i) < 128 ? (char)RD16(ARG(0) + 2 * i) : '?';
+    a[i] = 0;
+    char *e;
+    u32 v = (u32)strtoul(a, &e, (int)ARG(2));
+    if (ARG(1)) WR32(ARG(1), ARG(0) + 2 * (u32)(e - a));
+    RET(v);
+}
+static void c_mbstowcs(X2Cpu *c) { /* (wide, bytes, count) */
+    u32 n = (u32)strlen(GSTR(ARG(1)));
+    if (!ARG(0)) { RET(n); return; }
+    u32 i = 0;
+    for (; i < ARG(2) && i < n; i++) WR16(ARG(0) + 2 * i, RD8(ARG(1) + i));
+    if (i < ARG(2)) WR16(ARG(0) + 2 * i, 0);
+    RET(i);
+}
+static void c_wcstombs(X2Cpu *c) { /* (bytes, wide, count) */
+    u32 n = wlen(ARG(1));
+    if (!ARG(0)) { RET(n); return; }
+    u32 i = 0;
+    for (; i < ARG(2) && i < n; i++) WR8(ARG(0) + i, (u8)RD16(ARG(1) + 2 * i));
+    if (i < ARG(2)) WR8(ARG(0) + i, 0);
+    RET(i);
+}
+static void c_mb_cur_max(X2Cpu *c) { RET(1); }
+static void c_iswalpha(X2Cpu *c) { RET(iswalpha(ARG(0) & 0xffff) != 0); }
+static void c_iswdigit(X2Cpu *c) { RET(iswdigit(ARG(0) & 0xffff) != 0); }
+static void c_iswpunct(X2Cpu *c) { RET(iswpunct(ARG(0) & 0xffff) != 0); }
+static void c_iswspace(X2Cpu *c) { RET(iswspace(ARG(0) & 0xffff) != 0); }
+static void d_argc(X2Cpu *c) {
+    u32 v = x2_galloc(4);
+    WR32(v, 1);
+    c->eax = v;
+}
+static void d_argv(X2Cpu *c) {
+    u32 v = x2_galloc(4), a = x2_galloc(8);
+    WR32(a, cmdline());
+    WR32(a + 4, 0);
+    WR32(v, a);
+    c->eax = v;
+}
+/* dynamic_cast through MSVC's RTTI: vtable[-1] = complete object locator, whose class
+ * descriptor lists every base with its offset */
+static void c_rtti_cast(X2Cpu *c) { /* (obj, vfdelta, source type, target type, is_reference) */
+    u32 obj = ARG(0), target = ARG(3);
+    if (!obj) { RET(0); return; }
+    u32 col = RD32(RD32(obj) - 4);
+    u32 full = obj - RD32(col + 4);
+    if (RD32(col + 8)) full -= RD32(obj - RD32(col + 8));
+    u32 chd = RD32(col + 0x10), n = RD32(chd + 8), bases = RD32(chd + 0xc);
+    for (u32 i = 0; i < n; i++) {
+        u32 b = RD32(bases + 4 * i), type = RD32(b);
+        if (type != target && strcmp(GSTR(type + 8), GSTR(target + 8))) continue;
+        u32 r = full + RD32(b + 8);
+        s32 pdisp = (s32)RD32(b + 0xc);
+        if (pdisp >= 0) r += (u32)pdisp + RD32(RD32(full + (u32)pdisp) + RD32(b + 0x10));
+        RET(r);
+        return;
+    }
+    if (ARG(4)) x2_fatal("dynamic_cast<T&> failed (std::bad_cast)");
+    RET(0);
+}
+
 const X2Hle x2_hle_msvcrt[] = {
     {"malloc", c_malloc, -1}, {"calloc", c_calloc, -1}, {"realloc", c_realloc, -1}, {"free", c_free, -1},
     {"??2@YAPAXI@Z", c_new, -1}, {"??3@YAXPAX@Z", c_delete, -1}, {"memset", c_memset, -1},
@@ -1088,5 +1314,41 @@ const X2Hle x2_hle_msvcrt[] = {
     {"??0exception@std@@QAE@ABQBD@Z", c_exc_ctor_str, 1}, {"??0exception@std@@QAE@ABV01@@Z", c_exc_copy, 1},
     {"??1exception@std@@UAE@XZ", c_exc_dtor, -1}, {"_invalid_parameter_noinfo", c_invalid_parameter, -1},
     {"??_V@YAXPAX@Z", c_delete_array, -1}, {"__CxxFrameHandler", c_eh_handler, -1},
+    {"sin", c_sin, -1},
+    {"cos", c_cos, -1},
+    {"asin", c_asin, -1},
+    {"acos", c_acos, -1},
+    {"fabs", c_fabs, -1},
+    {"log10", c_log10_d, -1},
+    {"atan2", c_atan2_d, -1},
+    {"abs", c_abs, -1},
+    {"_finite", c_finite, -1},
+    {"_isnan", c_isnan_d, -1},
+    {"_fpclass", c_fpclass, -1},
+    {"_ftol", c_ftol, -1},
+    {"_controlfp", c_controlfp, -1},
+    {"_aligned_malloc", c_aligned_malloc, -1},
+    {"_aligned_free", c_aligned_free, -1},
+    {"_access", c_access, -1},
+    {"_mkdir", c_mkdir, -1},
+    {"_fileno", c_fileno, -1},
+    {"_filelength", c_filelength, -1},
+    {"_beginthread", c_beginthread, -1},
+    {"_strdate", c_strdate, -1},
+    {"_strtime", c_strtime, -1},
+    {"_strdup", c_strdup, -1},
+    {"wcslen", c_wcslen, -1},
+    {"wcscat", c_wcscat, -1},
+    {"wcscpy_s", c_wcscpy_s, -1},
+    {"wcstoul", c_wcstoul, -1},
+    {"mbstowcs", c_mbstowcs, -1},
+    {"wcstombs", c_wcstombs, -1},
+    {"___mb_cur_max_func", c_mb_cur_max, -1},
+    {"iswalpha", c_iswalpha, -1},
+    {"iswdigit", c_iswdigit, -1},
+    {"iswpunct", c_iswpunct, -1},
+    {"iswspace", c_iswspace, -1},
+    {"__RTDynamicCast", c_rtti_cast, -1},
+    {"__argc", d_argc, X2_HLE_DATA}, {"__argv", d_argv, X2_HLE_DATA},
     {NULL, NULL, 0},
 };

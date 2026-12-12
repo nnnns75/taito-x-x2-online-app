@@ -72,6 +72,7 @@
     "sections": {
       "fighting": "Versus fighting",
       "shmup": "Shmup",
+      "konami": "KONAMI",
       "other": "Outros",
       "favorites": "Favoritos",
       "popular": "Populares online"
@@ -315,7 +316,10 @@
     "data": "Pasta de dados",
     "skin": "Aparência",
     "skinTaito": "Taito Station",
-    "skinNight": "Fliperama à noite"
+    "skinNight": "Fliperama à noite",
+    "layout": "Layout do menu",
+    "layoutClassic": "Clássico (barra lateral)",
+    "layoutSf6": "Horizontal estilo jogo de luta (beta)"
   },
   "updates": {
     "title": "Atualizações",
@@ -485,5 +489,11 @@
     "noRank": "unranked",
     "noGame": "This game is no longer in the library",
     "watched": "as spectator"
+  },
+  "sf6": {
+    "play": "Jogar",
+    "details": "Detalhes",
+    "back": "Voltar",
+    "tabs": "Abas"
   }
 }

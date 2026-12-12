@@ -14,6 +14,7 @@ import { useLobby, useUi } from "@/stores";
 export function GameCard({ game }: { game: GameEntry }) {
   const { t } = useTranslation();
   const go = useUi((s) => s.go);
+  const setHero = useUi((s) => s.setHero);
   const { data } = useAppState();
   const { data: art } = useGameArt(game.id);
   const { data: meta } = useGameMeta(game.id);
@@ -52,6 +53,8 @@ export function GameCard({ game }: { game: GameEntry }) {
       role="group"
       aria-label={game.title}
       onClick={(e) => e.target === e.currentTarget && open()}
+      onFocus={() => setHero(game.id)}
+      onMouseEnter={() => setHero(game.id)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.defaultPrevented) return;
         if (e.key === "Enter" || e.key === " ") {

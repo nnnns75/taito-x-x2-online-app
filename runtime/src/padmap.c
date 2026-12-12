@@ -28,7 +28,8 @@ static bool is_sse(void) { return !strcmp(game_id(), "sse"); }
 /* BlazBlue CT and CS share the panel: buttons A B C D on cabinet SHOT1-4 (Chaos Breaker too);
  * Samurai Shodown EoD has the same four, called A B C R */
 static bool is_blazblue(void) {
-    return !strcmp(game_id(), "bbcs") || !strcmp(game_id(), "bbct") || !strcmp(game_id(), "chaosbreaker") || is_sse();
+    return !strcmp(game_id(), "bbcs") || !strcmp(game_id(), "bbct") || !strcmp(game_id(), "chaosbreaker") || is_sse() ||
+           !strcmp(game_id(), "battlefantasia") || !strcmp(game_id(), "daemonbride"); /* four buttons on SHOT1-4 */
 }
 /* Capcom six-button games: LP MP HP over LK MK HK */
 static bool is_capcom6(void) { return !strcmp(game_id(), "ssf4ae") || !strcmp(game_id(), "hsf2") || !strcmp(game_id(), "vsav") ||
@@ -105,6 +106,14 @@ const uint16_t *x2_padmap(void) {
             /* Ikaruga: shot (1), polarity (2), release (3) */
             map[X2P_SOUTH] = JVS_B1, map[X2P_EAST] = JVS_B2, map[X2P_WEST] = JVS_B3, map[X2P_NORTH] = JVS_B3;
             map[X2P_R1] = JVS_B2, map[X2P_L1] = JVS_B3, map[X2P_R2] = JVS_B1;
+        } else if (!strcmp(game_id(), "rumblefish2")) {
+            /* The Rumble Fish 2: LP SP D on the top row (SHOT1-3), LK SK below (SHOT4 SHOT5) */
+            map[X2P_WEST] = JVS_B1, map[X2P_NORTH] = JVS_B2, map[X2P_R1] = JVS_B3;
+            map[X2P_SOUTH] = JVS_B4, map[X2P_EAST] = JVS_B5;
+        } else if (!strcmp(game_id(), "rastansaga")) {
+            /* Rastan Saga: attack (1), jump (2) */
+            map[X2P_WEST] = JVS_B1, map[X2P_NORTH] = JVS_B1, map[X2P_R1] = JVS_B1;
+            map[X2P_SOUTH] = JVS_B2, map[X2P_EAST] = JVS_B2;
         } else if (is_blazblue()) {
             /* the arcade "Type B" panel: A B C on the top row (Y X R1), D below A
              * (B); the rest are its common combinations: throw B+C (A),

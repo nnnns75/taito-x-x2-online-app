@@ -10,10 +10,38 @@ export const storedSkin = (): Skin => {
     return "taito";
   }
 };
+/** An arcade cabinet's theme (the About page's "Theme" line, localStorage x2-theme): in the sf6
+ *  layout it goes over the night colours, the Taito Station look standing aside. */
+const cabinetTheme = () => {
+  try {
+    return !!localStorage.getItem("x2-theme");
+  } catch {
+    return false;
+  }
+};
+const shownSkin = (layout: Layout, skin: Skin): Skin => (layout === "sf6" && cabinetTheme() ? "night" : skin);
 /** <html data-skin> drives the CSS (index.css) */
 export const applySkin = (skin: Skin) => {
-  document.documentElement.dataset.skin = skin;
+  document.documentElement.dataset.skin = shownSkin(storedLayout(), skin);
 };
+
+/** The menu's layout: "classic" (the sidebar) or "sf6" (tabs across the top, a fighting game's
+ *  main menu: beta). <html data-layout> drives the CSS. */
+export type Layout = "classic" | "sf6";
+const LAYOUT_KEY = "x2.layout";
+export const storedLayout = (): Layout => {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "sf6" ? "sf6" : "classic";
+  } catch {
+    return "classic";
+  }
+};
+export const applyLayout = (layout: Layout) => {
+  document.documentElement.dataset.layout = layout;
+  document.documentElement.dataset.skin = shownSkin(layout, storedSkin());
+};
+// the theme chosen or changed (the injected theme module says so)
+if (typeof document !== "undefined") document.addEventListener("x2theme", () => applySkin(storedSkin()));
 
 export type Page = "account" | "library" | "replays" | "game" | "export" | "tools" | "log" | "about";
 
@@ -29,6 +57,11 @@ interface Ui {
   setMenuPeek: (peek: boolean) => void;
   skin: Skin;
   setSkin: (skin: Skin) => void;
+  layout: Layout;
+  setLayout: (layout: Layout) => void;
+  /** the game whose art fills the background (sf6 layout): the card last focused or hovered */
+  hero: string | null;
+  setHero: (id: string | null) => void;
 }
 
 // "#tools", "#game:kof13": open on that page (screenshots of the browser preview)
@@ -69,4 +102,16 @@ export const useUi = create<Ui>((set) => ({
     applySkin(skin);
     set({ skin });
   },
+  layout: storedLayout(),
+  setLayout: (layout) => {
+    try {
+      localStorage.setItem(LAYOUT_KEY, layout);
+    } catch {
+      /* kept for this session only */
+    }
+    applyLayout(layout);
+    set({ layout });
+  },
+  hero: null,
+  setHero: (hero) => set({ hero }),
 }));

@@ -88,7 +88,16 @@ pub const GAMES: &[Game] = &[
     Game { id: "raiden4", title: "Raiden IV", board: "NESiCAxLive", year: 2011, publisher: "MOSS", size: 0x4a95000, entry: 0x4e29f2, layouts: PLAIN, script: None },
     Game { id: "akaikatana", title: "Akai Katana Shin", board: "NESiCAxLive", year: 2012, publisher: "Cave", size: 0x29f3000, entry: 0x44538a, layouts: PLAIN, script: None },
     Game { id: "chaosbreaker", title: "Chaos Breaker", board: "NESiCAxLive", year: 2011, publisher: "Taito", size: 0x1e9000, entry: 0x44b5c6, layouts: BLAZBLUE, script: None },
+    Game { id: "rastansaga", title: "Rastan Saga", board: "NESiCAxLive", year: 2014, publisher: "Taito / M2", size: 0xa54000, entry: 0x430822, layouts: PLAIN, script: None },
+    Game { id: "rumblefish2", title: "The Rumble Fish 2", board: "NESiCAxLive", year: 2012, publisher: "Dimps", size: 0x6cf000, entry: 0x5ef9b5, layouts: PLAIN, script: None },
+    Game { id: "battlefantasia", title: "Battle Fantasia", board: "NESiCAxLive", year: 2011, publisher: "Arc System Works", size: 0x28e000, entry: 0x4ea458, layouts: PLAIN, script: None },
+    Game { id: "daemonbride", title: "Daemon Bride: Additional Gain", board: "NESiCAxLive", year: 2011, publisher: "Examu", size: 0x77b000, entry: 0x4f1573, layouts: PLAIN, script: None },
     Game { id: "senjinaleste", title: "Senjin Aleste", board: "ALL.Net P-ras Multi (port natif)", year: 2019, publisher: "M2", size: 0, entry: 0, layouts: PLAIN, script: Some("aleste-deck.sh") },
+    Game { id: "gticlub3", title: "GTI Club: Supermini Festa!", board: "Konami PC (TeknoParrot)", year: 2008, publisher: "Konami", size: 0, entry: 0, layouts: PLAIN, script: Some("gticlub-deck.sh") },
+    Game { id: "silenthill", title: "Silent Hill: The Arcade", board: "Konami PC (TeknoParrot)", year: 2007, publisher: "Konami", size: 0, entry: 0, layouts: PLAIN, script: Some("silenthill-deck.sh") },
+    Game { id: "otomedius", title: "Otomedius", board: "Konami PC (TeknoParrot)", year: 2008, publisher: "Konami", size: 0, entry: 0, layouts: PLAIN, script: Some("otomedius-deck.sh") },
+    Game { id: "mga", title: "Metal Gear Arcade", board: "Konami PC (TeknoParrot)", year: 2011, publisher: "Konami", size: 0, entry: 0, layouts: PLAIN, script: Some("mga-deck.sh") },
+    Game { id: "bg4tuned", title: "Battle Gear 4 Tuned", board: "Type X+ (TeknoParrot)", year: 2006, publisher: "Taito", size: 0, entry: 0, layouts: PLAIN, script: Some("bg4-deck.sh") },
 ];
 
 impl Game {
@@ -99,8 +108,9 @@ impl Game {
 }
 
 /// Other versions of a listed game, identified as it: (id, SizeOfImage, entry). Chaos Breaker's
-/// Type X release (2004); the catalog entry is its NESiCAxLive re-release (2011).
-pub const ALIASES: &[(&str, u32, u32)] = &[("chaosbreaker", 0x1c9000, 0x447091)];
+/// Type X release (2004); the catalog entry is its NESiCAxLive re-release (2011). Samurai
+/// Shodown: Edge of Destiny's NESiCAxLive re-release (the entry is the Type X2 one).
+pub const ALIASES: &[(&str, u32, u32)] = &[("chaosbreaker", 0x1c9000, 0x447091), ("sse", 0x3347000, 0x4dc88d)];
 
 pub fn by_id(id: &str) -> Option<&'static Game> {
     GAMES.iter().find(|g| g.id == id)

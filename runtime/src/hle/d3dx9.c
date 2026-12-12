@@ -611,6 +611,32 @@ static void D3DXLoadSurfaceFromMemory(X2Cpu *c) {
     RET(0);
 }
 
+/* (dst, dstPal, dstRect, src, srcPal, srcRect, filter, colorkey): between two surfaces' memory */
+static void D3DXLoadSurfaceFromSurface(X2Cpu *c) {
+    u32 dsurf = ARG(0), drect = ARG(2), ssurf = ARG(3), srect = ARG(5), colorkey = ARG(7);
+    u32 dfmt, dw, dh, dmem, dpitch, sfmt, sw, sh, smem, spitch;
+    if (!x2_d3d9_surface_info(dsurf, &dfmt, &dw, &dh, &dmem, &dpitch) ||
+        !x2_d3d9_surface_info(ssurf, &sfmt, &sw, &sh, &smem, &spitch) || !dmem || !smem) {
+        static bool told;
+        if (!told) x2_log("d3dx9: D3DXLoadSurfaceFromSurface %08x -> %08x: a surface without memory", ssurf, dsurf);
+        told = true;
+        RET(0x8876086Cu);
+        return;
+    }
+    u32 dx = 0, dy = 0, dx1 = dw, dy1 = dh, sx = 0, sy = 0, sx1 = sw, sy1 = sh;
+    if (drect) { dx = RD32(drect); dy = RD32(drect + 4); dx1 = RD32(drect + 8); dy1 = RD32(drect + 12); }
+    if (srect) { sx = RD32(srect); sy = RD32(srect + 4); sx1 = RD32(srect + 8); sy1 = RD32(srect + 12); }
+    u32 sbpp = fmt_bpp(sfmt), dbpp = fmt_bpp(dfmt);
+    if (!x2_blit(dfmt, X2P(dmem) + dy * dpitch + dx * dbpp, dpitch, dx1 - dx, dy1 - dy, sfmt,
+                 X2P(smem) + sy * spitch + sx * sbpp, spitch, sx1 - sx, sy1 - sy, colorkey)) {
+        x2_log("d3dx9: D3DXLoadSurfaceFromSurface %08x -> %08x not supported", sfmt, dfmt);
+        RET(0x8876086Cu);
+        return;
+    }
+    x2_d3d9_surface_upload(dsurf, dx, dy, dx1 - dx, dy1 - dy);
+    RET(0);
+}
+
 /* ---- texture files (DDS, PNG) ----------------------------------------------- */
 u32 x2_d3d9_create_texture(u32 dev, u32 w, u32 h, u32 levels, u32 usage, u32 fmt, u32 pool);
 u32 x2_d3d9_texture_level(u32 tex, u32 level);
@@ -1172,7 +1198,105 @@ static void D3DXCreateEffectFromFileW(X2Cpu *c) {
     effect_from_file(c, name);
 }
 
+static void D3DXMatrixOrthoRH(X2Cpu *c) {
+    float w = ARGF(1), h = ARGF(2), zn = ARGF(3), zf = ARGF(4), m[16];
+    identity(m);
+    m[0] = 2 / w, m[5] = 2 / h, m[10] = 1 / (zn - zf), m[14] = zn / (zn - zf);
+    put_mat(c, m);
+}
+static void D3DXQuaternionRotationMatrix(X2Cpu *c) { /* (out, m) */
+    float m[16], q[4];
+    memcpy(m, X2P(ARG(1)), 64);
+    float tr = m[0] + m[5] + m[10];
+    if (tr > 0) {
+        float s = 2 * sqrtf(tr + 1);
+        q[0] = (m[6] - m[9]) / s, q[1] = (m[8] - m[2]) / s, q[2] = (m[1] - m[4]) / s, q[3] = s / 4;
+    } else {
+        int i = m[5] > m[0] ? 1 : 0;
+        if (m[10] > m[i * 5]) i = 2;
+        int j = (i + 1) % 3, k = (i + 2) % 3;
+        float s = 2 * sqrtf(1 + m[i * 5] - m[j * 5] - m[k * 5]);
+        q[i] = s / 4, q[j] = (m[i * 4 + j] + m[j * 4 + i]) / s, q[k] = (m[i * 4 + k] + m[k * 4 + i]) / s;
+        q[3] = (m[j * 4 + k] - m[k * 4 + j]) / s;
+    }
+    memcpy(X2P(ARG(0)), q, 16);
+    RET(ARG(0));
+}
+static void catmull(X2Cpu *c, int n) { /* (out, v0, v1, v2, v3, s) */
+    float v[4][4], o[4], s = ARGF(5), s2 = s * s, s3 = s2 * s;
+    for (int k = 0; k < 4; k++) memcpy(v[k], X2P(ARG(1 + k)), 4 * n);
+    for (int i = 0; i < n; i++)
+        o[i] = 0.5f * (2 * v[1][i] + (v[2][i] - v[0][i]) * s + (2 * v[0][i] - 5 * v[1][i] + 4 * v[2][i] - v[3][i]) * s2 +
+                       (v[3][i] - 3 * v[2][i] + 3 * v[1][i] - v[0][i]) * s3);
+    memcpy(X2P(ARG(0)), o, 4 * n);
+    RET(ARG(0));
+}
+static void D3DXVec2CatmullRom(X2Cpu *c) { catmull(c, 2); }
+static void D3DXVec3CatmullRom(X2Cpu *c) { catmull(c, 3); }
+static void D3DXVec4CatmullRom(X2Cpu *c) { catmull(c, 4); }
+static void D3DXVec4TransformArray(X2Cpu *c) { /* (out, outstride, in, instride, m, n) */
+    float m[16];
+    memcpy(m, X2P(ARG(4)), 64);
+    for (u32 i = 0; i < ARG(5); i++) {
+        float v[4], o[4];
+        memcpy(v, X2P(ARG(2) + i * ARG(3)), 16);
+        for (int k = 0; k < 4; k++) o[k] = v[0] * m[k] + v[1] * m[4 + k] + v[2] * m[8 + k] + v[3] * m[12 + k];
+        memcpy(X2P(ARG(0) + i * ARG(1)), o, 16);
+    }
+    RET(ARG(0));
+}
+static void D3DXVec3Unproject(X2Cpu *c) { /* (out, v, viewport, proj, view, world) */
+    float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, t[16], v[3], w[4], o[4];
+    for (int k = 5; k >= 3; k--) {
+        if (!ARG(k)) continue;
+        memcpy(t, X2P(ARG(k)), 64);
+        mat_mul(m, m, t);
+    }
+    /* Gauss-Jordan inverse */
+    float a[4][8];
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 8; k++) a[r][k] = k < 4 ? m[r * 4 + k] : (float)(k - 4 == r);
+    for (int p = 0; p < 4; p++) {
+        int best = p;
+        for (int r = p + 1; r < 4; r++)
+            if (fabsf(a[r][p]) > fabsf(a[best][p])) best = r;
+        for (int k = 0; k < 8; k++) { float x = a[p][k]; a[p][k] = a[best][k]; a[best][k] = x; }
+        float d = a[p][p] ? a[p][p] : 1;
+        for (int k = 0; k < 8; k++) a[p][k] /= d;
+        for (int r = 0; r < 4; r++) {
+            float f = a[r][p];
+            if (r != p)
+                for (int k = 0; k < 8; k++) a[r][k] -= f * a[p][k];
+        }
+    }
+    memcpy(v, X2P(ARG(1)), 12);
+    w[0] = v[0], w[1] = v[1], w[2] = v[2], w[3] = 1;
+    if (ARG(2)) {
+        float x = (float)RD32(ARG(2)), y = (float)RD32(ARG(2) + 4), wd = (float)RD32(ARG(2) + 8), h = (float)RD32(ARG(2) + 12);
+        float zmin = RDF32(ARG(2) + 16), zmax = RDF32(ARG(2) + 20);
+        w[0] = (v[0] - x) * 2 / wd - 1, w[1] = 1 - (v[1] - y) * 2 / h, w[2] = (v[2] - zmin) / (zmax - zmin);
+    }
+    for (int k = 0; k < 4; k++) o[k] = w[0] * a[0][4 + k] + w[1] * a[1][4 + k] + w[2] * a[2][4 + k] + w[3] * a[3][4 + k];
+    for (int k = 0; k < 3; k++) o[k] /= o[3] ? o[3] : 1;
+    memcpy(X2P(ARG(0)), o, 12);
+    RET(ARG(0));
+}
+static void D3DXCreateVolumeTextureFromFileExA(X2Cpu *c) {
+    x2_log("d3dx9: D3DXCreateVolumeTextureFromFileExA(%s): volume textures not supported", GSTR(ARG(1)));
+    if (ARG(14)) WR32(ARG(14), 0);
+    RET(0x8876086Cu);
+}
+
 const X2Hle x2_hle_d3dx9[] = {
+    {"D3DXMatrixOrthoRH", D3DXMatrixOrthoRH, 5},
+    {"D3DXQuaternionRotationMatrix", D3DXQuaternionRotationMatrix, 2},
+    {"D3DXVec2CatmullRom", D3DXVec2CatmullRom, 6},
+    {"D3DXVec3CatmullRom", D3DXVec3CatmullRom, 6},
+    {"D3DXVec4CatmullRom", D3DXVec4CatmullRom, 6},
+    {"D3DXVec4TransformArray", D3DXVec4TransformArray, 6},
+    {"D3DXVec3Unproject", D3DXVec3Unproject, 6},
+    {"D3DXCreateVolumeTextureFromFileExA", D3DXCreateVolumeTextureFromFileExA, 15},
+
     {"D3DXMatrixRotationX", D3DXMatrixRotationX, 2},
     {"D3DXMatrixRotationY", D3DXMatrixRotationY, 2},
     {"D3DXMatrixRotationAxis", D3DXMatrixRotationAxis, 3},
@@ -1220,6 +1344,7 @@ const X2Hle x2_hle_d3dx9[] = {
     {"D3DXCreateTextureFromFileW", D3DXCreateTextureFromFileW, 3},
     {"D3DXCreateTextureFromFileExW", D3DXCreateTextureFromFileExW, 14},
     {"D3DXLoadSurfaceFromMemory", D3DXLoadSurfaceFromMemory, 10},
+    {"D3DXLoadSurfaceFromSurface", D3DXLoadSurfaceFromSurface, 8},
     {"D3DXCompileShader", D3DXCompileShader, 10},
     {"D3DXAssembleShader", D3DXAssembleShader, 7},
     {"D3DXCreateCubeTextureFromFileInMemoryEx", D3DXCreateCubeTextureFromFileInMemoryEx, 14},

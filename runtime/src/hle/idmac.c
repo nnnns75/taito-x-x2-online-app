@@ -79,3 +79,36 @@ static void RegisterWrite(X2Cpu *c) {
 const X2Hle x2_hle_idmac[] = {
     {"#1", Open, -1}, {"#2", Close, -1}, {"#5", RegisterRead, -1}, {"#6", RegisterWrite, -1}, {NULL, NULL, 0},
 };
+
+/* ---- NxL2Core.dll: the NESiCAxLive2 system library (Million Arthur Arcana Blood) ------------
+ * The cabinet's services with no server and no card reader: inputs and coins come from the same
+ * JVS state as the I/O boards, every setting keeps the caller's default. All cdecl. */
+static void nx_zero(X2Cpu *c) { RET(0); }
+static void nx_one(X2Cpu *c) { RET(1); }
+static void nx_setting(X2Cpu *c) { RET(ARG(1)); } /* (key, default) */
+/* one word for the panel: 0 test, 1 service, 2 start, 3-6 up down left right, 7-12 buttons 1-6 */
+static void nx_input(X2Cpu *c) {
+    u8 sys;
+    u16 p[2];
+    jvs_get_switches(&sys, &p[0], &p[1]);
+    u32 w = sys & JVS_SYS_TEST ? 1u : 0;
+    static const u8 bit[12] = {15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4}; /* start service U D L R 1-6 */
+    static const u8 to[12] = {2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    for (int k = 0; k < 12; k++)
+        if (p[0] & (1u << bit[k])) w |= 1u << to[k];
+    RET(w);
+}
+static void nx_coins(X2Cpu *c) { RET(jvs_get_coins(0) & 0x3fff); }
+static void nx_take_coins(X2Cpu *c) { jvs_add_coins(0, -(s32)ARG(0)); RET(0); }
+const X2Hle x2_hle_nxl2[] = {
+    {"NxL2Init", nx_one, -1}, {"NxL2Update", nx_zero, -1}, {"NxL2Delete", nx_zero, -1},
+    {"NxL2GetInput", nx_input, -1}, {"NxL2GetIOStatus", nx_zero, -1}, {"NxL2GetCoinCount", nx_coins, -1},
+    {"NxL2GetCoinStatus", nx_zero, -1}, {"NxL2DecreaseCoinCount", nx_take_coins, -1},
+    {"NxL2GetSystemSettingA", nx_setting, -1}, {"NxL2GetSystemSettingW", nx_setting, -1},
+    {"NxL2GetGameSettingW", nx_setting, -1}, {"NxL2GetGameID", nx_zero, -1}, {"NxL2GetAppicationStep", nx_zero, -1},
+    {"NxL2GetAutoEndRemainderTime", nx_zero, -1}, {"NxL2CheckStoreOpenTime", nx_zero, -1}, {"NxL2EnableWdt", nx_zero, -1},
+    {"NxL2LockAutoEnd", nx_zero, -1}, {"NxL2UnlockAutoEnd", nx_zero, -1}, {"NxL2NotifyCredit", nx_zero, -1},
+    {"NxL2NotifyEndApplication", nx_zero, -1}, {"NxL2AddBookkeeping", nx_zero, -1}, {"NxL2RequestRFID", nx_zero, -1},
+    {"NxL2CancelRequestRFID", nx_zero, -1}, {"NxL2IsRFIDRead", nx_zero, -1}, {"NxL2GetRFIDResult", nx_zero, -1},
+    {"NxL2GetRFIDID", nx_zero, -1}, {NULL, NULL, 0},
+};

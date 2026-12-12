@@ -20,6 +20,10 @@ jeu en ligne, la version Steam Deck / Windows et de nouveaux jeux.
 
 ## Ce qu'apporte cette version (nnnns75)
 
+**0.9.5** : Rastan Saga, The Rumble Fish 2, Samurai Spirits Sen, Battle Fantasia, Daemon Bride ;
+section **KONAMI** (Linux / Steam Deck, voir [`tools/konami/installer.sh`](tools/konami/installer.sh)
+et le [journal des versions](CHANGELOG.md)).
+
 **Serveur et jeu en ligne**
 - **Serveur de lobby** (`lobby/server/`, Node.js + WebSocket + SQLite, hébergé sur un NAS) :
   comptes (pseudo, mot de passe, avatar), joueurs connectés, défis entre joueurs (les deux jeux

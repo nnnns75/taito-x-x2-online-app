@@ -70,6 +70,7 @@
     "sections": {
       "fighting": "Versus fighting",
       "shmup": "Shmup",
+      "konami": "KONAMI",
       "other": "其他",
       "favorites": "收藏",
       "popular": "在线热门"
@@ -311,7 +312,10 @@
     "data": "数据文件夹",
     "skin": "外观",
     "skinTaito": "Taito Station",
-    "skinNight": "夜晚的街机厅"
+    "skinNight": "夜晚的街机厅",
+    "layout": "菜单布局",
+    "layoutClassic": "经典（侧边栏）",
+    "layoutSf6": "格斗游戏风格横向菜单（测试版）"
   },
   "updates": {
     "title": "更新",
@@ -481,5 +485,11 @@
     "noRank": "unranked",
     "noGame": "This game is no longer in the library",
     "watched": "as spectator"
+  },
+  "sf6": {
+    "play": "开始游戏",
+    "details": "详情",
+    "back": "返回",
+    "tabs": "标签页"
   }
 }

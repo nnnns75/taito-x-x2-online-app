@@ -299,7 +299,8 @@ static void och(u32 out, u32 k, u32 v, bool wide) {
     else
         WR8(out + k, (u8)v);
 }
-static void wsprintf_any(X2Cpu *c, bool wide) {
+/* va: the guest address of the arguments (wvsprintf), 0: on the stack (wsprintf) */
+static void wsprintf_any(X2Cpu *c, bool wide, u32 va) {
     u32 out = ARG(0), f = ARG(1), ai = 2, k = 0;
     const u32 cap = 1024; /* wsprintf's documented limit */
     for (u32 i = 0; fch(f, i, wide) && k + 1 < cap; i++) {
@@ -347,7 +348,8 @@ static void wsprintf_any(X2Cpu *c, bool wide) {
         u16 tmp[64];
         u32 n = 0, src = 0;
         bool wide_src = false;
-        u32 v = ARG(ai++);
+        u32 v = va ? RD32(va + 4 * (ai - 2)) : ARG(ai);
+        ai++;
         switch (ch) {
             case 'd': case 'i': case 'u': case 'x': case 'X': case 'p': {
                 char s[32];
@@ -401,8 +403,10 @@ static void wsprintf_any(X2Cpu *c, bool wide) {
     och(out, k, 0, wide);
     RET(k);
 }
-static void wsprintfA(X2Cpu *c) { wsprintf_any(c, false); }
-static void wsprintfW(X2Cpu *c) { wsprintf_any(c, true); }
+static void wsprintfA(X2Cpu *c) { wsprintf_any(c, false, 0); }
+static void FindWindowExA_none(X2Cpu *c) { RET(0); } /* no other window */
+static void wvsprintfA(X2Cpu *c) { wsprintf_any(c, false, ARG(2)); }
+static void wsprintfW(X2Cpu *c) { wsprintf_any(c, true, 0); }
 static void UpdateWindow(X2Cpu *c) { RET(1); }
 static void LoadIconA(X2Cpu *c) { RET(0x00010013u); } /* never drawn */
 static void LoadAcceleratorsA(X2Cpu *c) { RET(0x00010015u); }
@@ -566,6 +570,8 @@ const X2Hle x2_hle_user32[] = {
     {"ShowWindow", ShowWindow, 2},
     {"wsprintfW", wsprintfW, -1},
     {"wsprintfA", wsprintfA, -1},
+    {"wvsprintfA", wvsprintfA, 3},
+    {"FindWindowExA", FindWindowExA_none, 4},
     {"UpdateWindow", UpdateWindow, 1},
     {"LoadIconA", LoadIconA, 2},
     {"LoadAcceleratorsA", LoadAcceleratorsA, 2},
@@ -748,10 +754,24 @@ static void DirectSoundCreate8(X2Cpu *c) {
     RET(0);
 }
 
+/* DirectSoundEnumerateA(callback, context): the primary driver only */
+static void DirectSoundEnumerate_none(X2Cpu *c) {
+    static u32 name, empty;
+    if (!name) {
+        name = x2_galloc(32), empty = x2_galloc(4);
+        memcpy(X2P(name), "Primary Sound Driver", 21);
+        WR8(empty, 0);
+    }
+    u32 cb = ARG(0), ctx = ARG(1);
+    if (cb) x2_guest_call(c, cb, 4, 0u, name, empty, ctx);
+    RET(0);
+}
+
 const X2Hle x2_hle_dsound[] = {
     {"#11", DirectSoundCreate8, 3},
     {"DirectSoundCreate8", DirectSoundCreate8, 3},
     {"#1", DirectSoundCreate8, 3}, /* DirectSoundCreate (Raiden III): IDirectSound8 is a superset */
     {"DirectSoundCreate", DirectSoundCreate8, 3},
+    {"#2", DirectSoundEnumerate_none, 2}, {"DirectSoundEnumerateA", DirectSoundEnumerate_none, 2},
     {NULL, NULL, 0},
 };

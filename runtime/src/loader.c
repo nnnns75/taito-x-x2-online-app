@@ -124,12 +124,15 @@ static const X2HleModule hle_modules[] = {
     {"shell32.dll", x2_hle_shell32_extra}, {"imm32.dll", x2_hle_imm32_extra},    {"iphlpapi.dll", x2_hle_iphlpapi_extra},
     {"ole32.dll", x2_hle_ole32_extra},   {"crypt32.dll", x2_hle_crypt32_extra}, {"advapi32.dll", x2_hle_advapi32_extra}, {"avifil32.dll", x2_hle_avifil32}, {"msvcp90.dll", x2_hle_msvcp90}, {"audiere.dll", x2_hle_audiere}, {"gdi32.dll", x2_hle_gdi32_extra}, {"winmm.dll", x2_hle_winmm_extra},  {"ws2_32.dll", x2_hle_ws2_32_extra},
     {"xinput1_3.dll", x2_hle_xinput},    {"wmvcore.dll", x2_hle_wmvcore},        {"d3d9.dll", x2_hle_d3d9_extra},
+    {"d3dx9_27.dll", x2_hle_d3dx9},      {"d3dx9_32.dll", x2_hle_d3dx9},
     {"d3dx9_43.dll", x2_hle_d3dx9},      {"d3dx9_43.dll", x2_hle_d3dx9_extra},   {"d3dx9d_43.dll", x2_hle_d3dx9},
     {"d3dx9_42.dll", x2_hle_d3dx9_extra},
     /* Yatagarasu, En-Eins, Raiden III / IV, Akai Katana Shin (hle/extra2.c) */
     {"kernel32.dll", x2_hle_k32_extra2}, {"user32.dll", x2_hle_user32_extra2}, {"comctl32.dll", x2_hle_comctl32},
     {"ole32.dll", x2_hle_ole32_extra2}, {"shlwapi.dll", x2_hle_shlwapi_extra2}, {"shell32.dll", x2_hle_shell32_extra2},
     {"ws2_32.dll", x2_hle_ws2_32_extra2}, {"wininet.dll", x2_hle_wininet}, {"winspool.drv", x2_hle_winspool}, {"advapi32.dll", x2_hle_advapi32_extra2}, {"dinput.dll", x2_hle_dinput8},
+    {"winmm.dll", x2_hle_winmm_extra2},
+    {"nxl2core.dll", x2_hle_nxl2},
 };
 
 const X2Hle *x2_hle_find(const char *dll, const char *name) {

@@ -4,6 +4,7 @@
  * menu, no clipboard, no dialog, no printer, no network. */
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "../com.h"
 
@@ -95,6 +96,18 @@ static void getaddrinfo(X2Cpu *c) {
     RET(11001); /* WSAHOST_NOT_FOUND: no network on the cabinet */
 }
 
+static void ws_gethostname(X2Cpu *c) { /* (name, len) */
+    if (ARG(1) >= 8) memcpy(X2P(ARG(0)), "cabinet", 8);
+    RET(ARG(1) >= 8 ? 0 : 0xffffffffu);
+}
+static void WSAStringToAddressA_none(X2Cpu *c) { RET(0xffffffffu); }
+static void lstrcpynW(X2Cpu *c) { /* (dst, src, count) */
+    u32 n = ARG(2), i = 0;
+    for (; n && i + 1 < n && RD16(ARG(1) + 2 * i); i++) WR16(ARG(0) + 2 * i, RD16(ARG(1) + 2 * i));
+    if (n) WR16(ARG(0) + 2 * i, 0);
+    RET(ARG(0));
+}
+
 /* ---- advapi32: the registry is empty and read-only (as RegOpenKeyExA) ---------------- */
 static void RegOpenKeyA(X2Cpu *c) {
     if (ARG(2)) WR32(ARG(2), 0);
@@ -119,12 +132,31 @@ static void FileTimeToDosDateTime(X2Cpu *c) { /* (ft, *date, *time): 1 Jan 2012 
     if (ARG(2)) WR16(ARG(2), 0);
     RET(1);
 }
+/* ---- Battle Fantasia, Rastan Saga, The Rumble Fish 2 ------------------------------------- */
+static void WaitMessage_(X2Cpu *c) { usleep(1000); RET(1); }
+static void GetUpdateRect(X2Cpu *c) { /* (hwnd, rect, erase): nothing to repaint */
+    if (ARG(1)) memset(X2P(ARG(1)), 0, 16);
+    RET(0);
+}
+static void GetLogicalDriveStringsA(X2Cpu *c) { /* (len, buf): C: and D: */
+    static const char d[] = "C:\\\0D:\\\0";
+    if (ARG(0) >= sizeof d && ARG(1)) { memcpy(X2P(ARG(1)), d, sizeof d); RET(sizeof d - 1); return; }
+    RET(sizeof d);
+}
+static void mixer_none(X2Cpu *c) { RET(2); } /* MMSYSERR_BADDEVICEID: no mixer device */
+
+const X2Hle x2_hle_winmm_extra2[] = {
+    {"mixerGetNumDevs", ret0, 0}, {"mixerOpen", mixer_none, 5}, {"mixerClose", mixer_none, 1}, {"mixerGetDevCapsA", mixer_none, 3},
+    {"mixerGetLineControlsA", mixer_none, 3}, {"mixerGetLineInfoA", mixer_none, 3}, {"mixerSetControlDetails", mixer_none, 3}, {NULL, NULL, 0},
+};
 const X2Hle x2_hle_k32_extra2[] = {
+    {"GetLogicalDriveStringsA", GetLogicalDriveStringsA, 2}, {"lstrcpynW", lstrcpynW, 3},
     {"VirtualLock", ret1, 2}, {"VirtualUnlock", ret1, 2}, {"lstrcmpA", lstrcmpA, 2},
     {"SetFileTime", ret1, 4}, /* file dates are the host's */
     {"FileTimeToDosDateTime", FileTimeToDosDateTime, 3}, {NULL, NULL, 0},
 };
 const X2Hle x2_hle_user32_extra2[] = {
+    {"FindWindowA", ret0, 2}, {"GetUpdateRect", GetUpdateRect, 3}, {"WaitMessage", WaitMessage_, 0},
     {"GetSysColor", GetSysColor, 1}, {"GetSysColorBrush", GetSysColorBrush, 1},
     {"SetFocus", ret0, 1}, {"GetFocus", ret0, 0}, {"SetCapture", ret0, 1}, {"ReleaseCapture", ret1, 0},
     {"GetCapture", ret0, 0}, {"SetActiveWindow", ret0, 1}, {"EnableWindow", ret0, 2}, {"IsWindowEnabled", ret1, 1},
@@ -166,7 +198,8 @@ const X2Hle x2_hle_shlwapi_extra2[] = {
 const X2Hle x2_hle_shell32_extra2[] = {
     {"SHGetSpecialFolderPathA", ret0, 4}, {"ShellExecuteA", ret0, 6}, {NULL, NULL, 0},
 };
-const X2Hle x2_hle_ws2_32_extra2[] = {{"getaddrinfo", getaddrinfo, 4}, {"freeaddrinfo", ret0, 1}, {NULL, NULL, 0}};
+const X2Hle x2_hle_ws2_32_extra2[] = {
+    {"#57", ws_gethostname, 2}, {"gethostname", ws_gethostname, 2}, {"WSAStringToAddressA", WSAStringToAddressA_none, 5},{"getaddrinfo", getaddrinfo, 4}, {"freeaddrinfo", ret0, 1}, {NULL, NULL, 0}};
 /* wininet (Yatagarasu's ranking upload): no Internet here, every call fails */
 const X2Hle x2_hle_wininet[] = {
     {"InternetOpenA", ret0, 5}, {"InternetOpenUrlA", ret0, 6}, {"InternetConnectA", ret0, 8},

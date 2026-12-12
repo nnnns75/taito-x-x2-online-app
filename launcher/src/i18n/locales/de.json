@@ -71,6 +71,7 @@
     "sections": {
       "fighting": "Versus fighting",
       "shmup": "Shmup",
+      "konami": "KONAMI",
       "other": "Andere",
       "favorites": "Favoriten",
       "popular": "Beliebt online"
@@ -313,7 +314,10 @@
     "data": "Datenordner",
     "skin": "Aussehen",
     "skinTaito": "Taito Station",
-    "skinNight": "Spielhalle bei Nacht"
+    "skinNight": "Spielhalle bei Nacht",
+    "layout": "Menülayout",
+    "layoutClassic": "Klassisch (Seitenleiste)",
+    "layoutSf6": "Horizontal im Kampfspiel-Stil (Beta)"
   },
   "updates": {
     "title": "Updates",
@@ -483,5 +487,11 @@
     "noRank": "unranked",
     "noGame": "This game is no longer in the library",
     "watched": "as spectator"
+  },
+  "sf6": {
+    "play": "Spielen",
+    "details": "Details",
+    "back": "Zurück",
+    "tabs": "Tabs"
   }
 }

@@ -286,7 +286,14 @@ static void GetProcessMemoryInfo(X2Cpu *c) {
     RET(1);
 }
 const X2Hle x2_hle_psapi[] = {{"GetModuleFileNameExA", GetModuleFileNameExA, 4}, {"GetProcessMemoryInfo", GetProcessMemoryInfo, 3}, {NULL, NULL, 0}};
-const X2Hle x2_hle_avifil32[] = {{"AVIFileRelease", ret0, 1}, {"AVIStreamRelease", ret0, 1}, {"AVIStreamGetFrameClose", ret0, 1}, {NULL, NULL, 0}};
+/* no AVI decoder: opening fails, the game goes on without its movie */
+static void avi_fail(X2Cpu *c) {
+    if (ARG(0)) WR32(ARG(0), 0);
+    RET(0x80044065u); /* AVIERR_FILEOPEN */
+}
+const X2Hle x2_hle_avifil32[] = {{"AVIFileInit", ret0, 0}, {"AVIFileExit", ret0, 0}, {"AVIFileOpenA", avi_fail, 4},
+    {"AVIFileGetStream", avi_fail, 4}, {"AVIFileInfoA", ret1, 3}, {"AVIStreamGetFrame", ret0, 2}, {"AVIStreamGetFrameOpen", ret0, 2},
+    {"AVIFileRelease", ret0, 1}, {"AVIStreamRelease", ret0, 1}, {"AVIStreamGetFrameClose", ret0, 1}, {NULL, NULL, 0}};
 const X2Hle x2_hle_shell32_extra[] = {{"DragAcceptFiles", ret0, 2}, {NULL, NULL, 0}};
 const X2Hle x2_hle_imm32_extra[] = {
     {"ImmGetContext", ret0, 1},
@@ -310,7 +317,26 @@ const X2Hle x2_hle_crypt32_extra[] = {
     {"CertGetNameStringA", ret0, 6},
     {NULL, NULL, 0},
 };
-const X2Hle x2_hle_ws2_32_extra[] = {{"#52", ret0, 1} /* gethostbyname: no host */, {NULL, NULL, 0}};
+/* gethostbyname: no host, except for Million Arthur, which reads the result unchecked: the
+ * cabinet at 127.0.0.1 */
+static void gethostbyname_(X2Cpu *c) {
+    static u32 h;
+    if (!x2_game || !x2_game->id || strcmp(x2_game->id, "arcanablood")) { RET(0); return; }
+    if (!h) {
+        h = x2_galloc(64); /* hostent, then its list, address and name */
+        memset(X2P(h), 0, 64);
+        WR32(h, h + 40);          /* h_name */
+        WR32(h + 4, h + 24);      /* h_aliases: empty */
+        WR16(h + 8, 2);           /* AF_INET */
+        WR16(h + 10, 4);
+        WR32(h + 12, h + 28);     /* h_addr_list */
+        WR32(h + 28, h + 36);
+        WR32(h + 36, 0x0100007fu);
+        memcpy(X2P(h + 40), "cabinet", 8);
+    }
+    RET(h);
+}
+const X2Hle x2_hle_ws2_32_extra[] = {{"#52", gethostbyname_, 1}, {NULL, NULL, 0}};
 /* XInput: no controller (inputs come from the cabinet's I/O board) */
 static void xinput_none(X2Cpu *c) { RET(1167); } /* ERROR_DEVICE_NOT_CONNECTED */
 const X2Hle x2_hle_xinput[] = {

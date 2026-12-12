@@ -120,6 +120,7 @@ struct Device {
     u32 rt_obj[4], ds_obj;
     u32 backbuffer, auto_ds;
     u32 bw, bh; /* backbuffer size, as the game sees it */
+    u32 bb_scale; /* the backbuffer's render scale (GFX_SCALE_ONE units) */
     u32 fvf;
     bool fvf_active; /* SetFVF came after SetVertexDeclaration: the FVF is the declaration */
     bool d3d8;       /* created through IDirect3D8: hands out D3D8 vtables */
@@ -211,6 +212,10 @@ static u32 make_surface(Device *d, u32 fmt, u32 w, u32 h, u32 usage, u32 pool, G
         u32 sc = next_surface_scale         ? next_surface_scale
                  : usage == 1 || usage == 2 ? scene_scale(d, w, h)
                                             : GFX_SCALE_ONE;
+        /* a depth surface at least as large as the backbuffer serves it: same scale, or the
+           renderer drops it as smaller than the target (Ikaruga's 640x640 depth for its 640x480
+           backbuffer rendered at 2x: no depth test, the canyon covered the walls of chapters 3-5) */
+        if (!next_surface_scale && usage == 2 && d && d->bb_scale > GFX_SCALE_ONE && w >= d->bw && h >= d->bh) sc = d->bb_scale;
         gfx_texture_create_scaled(tex, gfx_fmt(fmt), w, h, 1, true, sc);
         s->com.destroy = surface_destroy;
         s->com.keep = true;
@@ -1003,9 +1008,11 @@ static u32 decl_fvf(Device *d) {
 }
 static const GfxState *draw_state_fvf(Device *d, GfxState *tmp);
 static const GfxState *draw_state(Device *d, GfxState *tmp) {
-    if (d->vs_obj || (d->fvf_active && d->fvf)) return draw_state_fvf(d, tmp);
+    if (d->fvf_active && d->fvf) return draw_state_fvf(d, tmp);
     u32 f = decl_fvf(d);
-    if (!f) return draw_state_fvf(d, tmp);
+    /* a POSITIONT declaration bypasses a bound vertex shader too, as SetFVF's XYZRHW does
+     * (Battle Fantasia draws its whole 2D that way, pixel coordinates and a passthrough shader) */
+    if (!f || (d->vs_obj && (f & 0x400E) != 0x004)) return draw_state_fvf(d, tmp);
     u32 fvf = d->fvf;
     d->fvf = f, d->fvf_active = true;
     const GfxState *r = draw_state_fvf(d, tmp);
@@ -1490,6 +1497,7 @@ static void A_CreateDevice(X2Cpu *c) {
     if (scale < 1 || scale > 4) scale = 1;
     if (scale > 1) x2_log("d3d9: backbuffer rendered at %ux (%ux%u)", scale, bw * scale, bh * scale);
     next_surface_scale = scale * GFX_SCALE_ONE;
+    d->bb_scale = scale * GFX_SCALE_ONE;
     d->bw = bw;
     d->bh = bh;
     d->backbuffer = make_surface(d, D3DFMT_A8R8G8B8, bw, bh, 1, 0, 0, 0, 0);

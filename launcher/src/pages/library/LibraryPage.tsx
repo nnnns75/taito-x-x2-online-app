@@ -6,6 +6,7 @@ import { Button } from "@/components/ui";
 import { useAction, useAddGame, useAppState, usePlayerCounts, useScanFolder } from "@/hooks";
 import { api, cn, openUrl, queryClient } from "@/lib";
 import { byTitle, genreSections, type SectionKey } from "@/lib/genres";
+import { CardRow, PageArrows } from "@/pages/library/Arrows";
 import { GameCard } from "@/pages/library/GameCard";
 import { useFavorites, useUi } from "@/stores";
 
@@ -23,6 +24,7 @@ export function LibraryPage() {
   const { t } = useTranslation();
   const { data } = useAppState();
   const menuHidden = useUi((s) => s.menuHidden);
+  const sf6 = useUi((s) => s.layout) === "sf6";
   const addGame = useAddGame();
   const scanFolder = useScanFolder();
   const allow = useAction(api.allowAllFiles);
@@ -101,10 +103,15 @@ export function LibraryPage() {
           .map((s) => (
             <section key={s.key}>
               <SectionHeading>{t(`library.sections.${s.key}`)}</SectionHeading>
-              <div className={cn("grid gap-4 sm:grid-cols-2", menuHidden && "lg:grid-cols-3")}>{s.games.map((g) => <GameCard key={g.id} game={g} />)}</div>
+              {sf6 ? (
+                <CardRow>{s.games.map((g) => <GameCard key={g.id} game={g} />)}</CardRow>
+              ) : (
+                <div className={cn("grid gap-4 sm:grid-cols-2", menuHidden && "lg:grid-cols-3")}>{s.games.map((g) => <GameCard key={g.id} game={g} />)}</div>
+              )}
             </section>
           ))
       )}
+      {sf6 && <PageArrows />}
     </>
   );
 }

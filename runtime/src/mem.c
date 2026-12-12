@@ -80,8 +80,14 @@ void x2_mem_release(void) {
 #endif
 }
 
+/* Million Arthur Arcana Blood is large-address-aware and needs more than 2 GB (std::bad_alloc
+ * while creating its textures otherwise); every other game keeps Windows' 2 GB */
+static u32 vm_high(void) {
+    return x2_game && x2_game->id && !strcmp(x2_game->id, "arcanablood") ? 0xE0000000u : X2_VM_HIGH;
+}
+
 static bool range_free(u32 g, u32 n) {
-    if (g == 0 || (u64)g + n > X2_VM_HIGH / X2_GRANULE) return false;
+    if (g == 0 || (u64)g + n > vm_high() / X2_GRANULE) return false;
     for (u32 i = 0; i < n; i++)
         if (gran_owner[g + i]) return false;
     return true;
@@ -97,7 +103,7 @@ u32 x2_vm_alloc(u32 addr, u32 size, const char *tag) {
         if (!range_free(g, n)) g = 0;
     } else {
         /* first fit, starting above the low 16 MiB to keep small addresses rare */
-        for (u32 s = 0x01000000u / X2_GRANULE; s + n <= X2_VM_HIGH / X2_GRANULE; s++) {
+        for (u32 s = 0x01000000u / X2_GRANULE; s + n <= vm_high() / X2_GRANULE; s++) {
             if (gran_owner[s]) {  /* skip to the last granule of this region */
                 s = gran_owner[s] + gran_count[gran_owner[s]] - 1;
                 continue;

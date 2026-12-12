@@ -70,6 +70,7 @@
     "sections": {
       "fighting": "Versus fighting",
       "shmup": "Shmup",
+      "konami": "KONAMI",
       "other": "その他",
       "favorites": "お気に入り",
       "popular": "オンラインで人気"
@@ -311,7 +312,10 @@
     "data": "データフォルダ",
     "skin": "外観",
     "skinTaito": "タイトーステーション",
-    "skinNight": "夜のゲームセンター"
+    "skinNight": "夜のゲームセンター",
+    "layout": "メニューのレイアウト",
+    "layoutClassic": "クラシック（サイドバー）",
+    "layoutSf6": "格闘ゲーム風の横型（ベータ）"
   },
   "updates": {
     "title": "アップデート",
@@ -481,5 +485,11 @@
     "noRank": "unranked",
     "noGame": "This game is no longer in the library",
     "watched": "as spectator"
+  },
+  "sf6": {
+    "play": "プレイ",
+    "details": "詳細",
+    "back": "戻る",
+    "tabs": "タブ"
   }
 }
