@@ -541,6 +541,8 @@ static int32_t *sl_parea[4];
 static uintptr_t sl_present;
 static float sl_force;
 static int sl_lines = 240;
+static int vid_int;            /* X2VID_SCALE=1 : image à un multiple entier de sa taille (pixels nets) */
+static uint32_t *sl_src;       /* taille de l'image du jeu (x2_vid_src de gfx_vk.c) */
 static int jump_to(uintptr_t fn, void *target) {
     uint8_t code[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0}; /* movabs rax, cible ; jmp rax */
     uintptr_t t = (uintptr_t)target;
@@ -585,6 +587,12 @@ static void fit(uint32_t ww, uint32_t wh, float aspect, int32_t *x, int32_t *y, 
         vw = (int32_t)((float)ah * aspect);
     else
         vh = (int32_t)((float)aw / aspect);
+    if (vid_int && sl_src && sl_src[0] && sl_src[1]) {
+        float bw = (float)sl_src[0], bh = bw / aspect;
+        float k = floorf((float)vw / bw), k2 = floorf((float)vh / bh);
+        if (k2 < k) k = k2;
+        if (k >= 1.0f) { vw = (int32_t)(k * bw); vh = (int32_t)(k * bh); }
+    }
     *x = ax + (aw - vw) / 2;
     *y = ay + (ah - vh) / 2;
     *w = vw;
@@ -597,6 +605,7 @@ static void fit(uint32_t ww, uint32_t wh, float aspect, int32_t *x, int32_t *y, 
     }
 }
 static void hook_scanlines(void) {
+    { const char *si = getenv("X2VID_SCALE"); vid_int = si && atoi(si) == 1; }
     const char *v = getenv("X2FIX_SCANLINES");
     if (!v || !*v) return;
     int f = atoi(v);
@@ -617,6 +626,7 @@ static int overlay_install(void) {
     sl_present = a[1]; sl_tex = (OvTexFn)a[2]; sl_quad = (OvQuadFn)a[3];
     for (int i = 0; i < 4; i++) sl_parea[i] = (int32_t *)a[4 + i];
     if (!jump_to(a[0], (void *)fit)) { sl_present = 0; return 0; }
+    { const char *nm[] = {"x2_vid_src"}; uintptr_t ad[1] = {0}; if (find_symbols(nm, ad, 1)) sl_src = (uint32_t *)ad[0]; }
     if (sl_force > 0) fprintf(stderr, "[x2-fix] scanlines %d %% sur %d lignes\n", (int)(sl_force * 100 + 0.5f), sl_lines);
     return 1;
 }
@@ -1029,6 +1039,11 @@ static void np_config_hash(void) {
         fclose(f);
     }
 }
+/* Rumble Fish 2 : son générateur de hasard (un mot en 0x687228) est consulté un nombre de fois qui
+ * varie d'une console à l'autre (décor différent) : on le recale à chaque image sur la graine commune.
+ * Le classement des fils (vs_*) est coupé pour ce jeu : avec lui, le chargement après la pièce ne
+ * finissait jamais (tous les fils en attente, fil principal qui tourne sur Sleep(0)). */
+static int np_rumble;
 static void np_ident(void) { /* x2_game n'est rempli qu'au chargement du jeu */
     const void *game = *np_game_var;
     const char *id = game ? *(const char **)((const uint8_t *)game + 48) : NULL;
@@ -1036,13 +1051,14 @@ static void np_ident(void) { /* x2_game n'est rempli qu'au chargement du jeu */
     np_game = 2166136261u;
     for (const char *s = id ? id : ""; *s; s++) np_game = (np_game ^ (uint8_t)*s) * 16777619u;
     np_goketsuji = id && !strcmp(id, "goketsuji"); /* même exécutable (taille + point d'entrée) */
+    np_rumble = id && !strcmp(id, "rumblefish2");
     if (!np_replay && !np_watch && !np_solo) rk_init(id); /* replay, spectateur : rien à classer */
     /* le nombre de fonctions trouvées dépend de la version du launcher (Gouketsuji : 20749 en 0.7.6,
        20899 ensuite) et pas du jeu : valeur fixe, pour rester compatible avec le correctif Windows 0.7.6 */
     (void)nfuncs;
     np_game = (np_game ^ (np_goketsuji ? 20749u : 0u)) * 16777619u;
     if (np_goketsuji) np_config_hash();
-    if (!np_goketsuji) fprintf(stderr, "[x2-net] jeu %s : hasard non synchronisé (prévu pour Gouketsuji), désynchronisation possible\n", id ? id : "?");
+    if (!np_goketsuji && !np_rumble) fprintf(stderr, "[x2-net] jeu %s : hasard non synchronisé (prévu pour Gouketsuji), désynchronisation possible\n", id ? id : "?");
 }
 static uint32_t np_hash_rng(void) { /* état du Mersenne Twister de Gouketsuji (624 mots + index) */
     uint32_t h = 2166136261u;
@@ -1927,7 +1943,11 @@ static void np_clock_frame(void) { /* remplace x2_guest_clock_frame */
         if (t < dg_prev + 16666667ull) t = dg_prev + 16666667ull;
         __atomic_store_n(&dg_t, t, __ATOMIC_RELAXED);
         dg_prev = t;
-        if (np_state == 1 && !vs_on && vs_hooked) vs_start(t);
+        if (np_state == 1 && np_rumble) {
+            uint32_t r = (np_seed ^ (uint32_t)*np_frames) * 0x9e3779b9u;
+            memcpy(x2_mem + 0x687228u, &r, 4);
+        }
+        if (np_state == 1 && !vs_on && vs_hooked && !np_rumble) vs_start(t);
         else if (np_state != 1 && vs_on) vs_stop();
         if (vs_on) vs_run(t);
         return;
@@ -2909,7 +2929,7 @@ static const char ui_js[] =
     "  if (window.__x2sl) return;\n"
     "  window.__x2sl = true;\n"
     "  const RX = /^\\s*X2FIX_SCANLINES(_LINES)?\\s*=/;\n"
-    "  const envBox = () => document.querySelector('textarea[placeholder=\"X2_TOUCH=0\"]');\n"
+    "  const envBox = () => document.querySelector('textarea[placeholder=\"X2_TOUCH=0\"],textarea[placeholder=\"SA_FPS=60\"]');\n"
     "  const parse = (t) => {\n"
     "    const f = t.match(/^\\s*X2FIX_SCANLINES\\s*=\\s*(\\d+)/m), l = t.match(/^\\s*X2FIX_SCANLINES_LINES\\s*=\\s*(\\d+)/m);\n"
     "    return { on: !!f && +f[1] > 0, force: f && +f[1] > 0 ? +f[1] : 50, lines: l ? +l[1] : 240 };\n"
@@ -3103,10 +3123,65 @@ static const char ui_js[] =
     "    row.x2sync = sync;\n"
     "    return row;\n"
     "  };\n"
+    "  // Effets vidéo (X2VID_*, lus par x2-player) : bombé, scanlines, masque, vignette, halo, pixels nets, luminosité, saturation\n"
+    "  const VRX = /^\\s*X2VID_[A-Z]+\\s*=/;\n"
+    "  const VIDS = [[\"CURVE\", \"Écran bombé\", 0], [\"SCAN\", \"Scanlines\", 0], [\"MASK\", \"Masque de phosphore\", 0], [\"VIGN\", \"Vignette\", 0],\n"
+    "    [\"BLOOM\", \"Halo lumineux\", 0], [\"SHARP\", \"Pixels nets\", 0], [\"BRIGHT\", \"Luminosité\", 50], [\"SAT\", \"Saturation\", 50], [\"SIDE\", \"Bords flous (écran large)\", 0]];\n"
+    "  const VSEL = [[\"SCALE\", \"Mise à l'échelle\", [[\"0\", \"Ajustée à la fenêtre\"], [\"1\", \"Pixels entiers\"]]],\n"
+    "    [\"ASPECT\", \"Format de l'image\", [[\"0\", \"Original du jeu\"], [\"1\", \"4:3\"], [\"2\", \"16:9\"], [\"3\", \"Étiré (plein écran)\"]]]];\n"
+    "  const VPRE = { \"Aucun\": {}, \"CRT léger\": { SCAN: 30, MASK: 15, VIGN: 20, BLOOM: 15 }, \"CRT arcade\": { CURVE: 35, SCAN: 55, MASK: 30, VIGN: 40, BLOOM: 30, SHARP: 40, BRIGHT: 58, SAT: 58 },\n"
+    "    \"Vieux téléviseur\": { CURVE: 70, SCAN: 60, MASK: 40, VIGN: 60, BLOOM: 45, BRIGHT: 60, SAT: 45 }, \"Pixels nets\": { SHARP: 70 } };\n"
+    "  const vparse = (t) => { const o = {}; for (const [k, , d] of VIDS) { const m = t.match(new RegExp(\"^\\\\s*X2VID_\" + k + \"\\\\s*=\\\\s*(\\\\d+)\", \"m\")); o[k] = m ? Math.min(100, +m[1]) : d; } for (const [k] of VSEL) { const m = t.match(new RegExp(\"^\\\\s*X2VID_\" + k + \"\\\\s*=\\\\s*(\\\\d+)\", \"m\")); o[k] = m ? m[1] : \"0\"; } return o; };\n"
+    "  const vwrite = (ta, o) => setEnv(ta, VRX, [...VIDS.filter(([k, , d]) => o[k] !== d).map(([k]) => \"X2VID_\" + k + \"=\" + o[k]), ...VSEL.filter(([k]) => o[k] && o[k] !== \"0\").map(([k]) => \"X2VID_\" + k + \"=\" + o[k])]);\n"
+    "  const buildVid = () => {\n"
+    "    const row = el(\"div\", \"flex flex-col items-stretch gap-3 px-5 py-3.5\");\n"
+    "    row.dataset.x2vid = \"1\";\n"
+    "    const txt = el(\"div\", \"min-w-0\");\n"
+    "    txt.append(el(\"div\", \"text-sm font-medium\", \"Effets vidéo (CRT)\"),\n"
+    "      el(\"div\", \"mt-0.5 text-xs leading-relaxed text-muted-foreground\",\n"
+    "        \"Écran bombé, scanlines, masque de phosphore, vignette, halo, pixels nets, luminosité et saturation, appliqués à l'image du jeu (rendu Vulkan). Pris en compte au prochain lancement.\"));\n"
+    "    const cls = \"rounded-lg border border-input bg-secondary px-2 py-1 text-xs\";\n"
+    "    const pre = el(\"select\", cls + \" x2-select\"); pre.style.cssText = \"cursor:pointer\";\n"
+    "    for (const n of [\"Personnalisé\", ...Object.keys(VPRE)]) { const o = el(\"option\", \"\", n); o.value = n; pre.append(o); }\n"
+    "    const grid = el(\"div\"); grid.style.cssText = \"display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:.5rem 1.5rem\";\n"
+    "    const sl = {};\n"
+    "    const collect = () => { const o = {}; for (const [kk] of VIDS) o[kk] = +sl[kk].r.value; for (const [kk] of VSEL) o[kk] = sels[kk].value; return o; };\n"
+    "    for (const [k, lab] of VIDS) {\n"
+    "      const w = el(\"label\", \"text-xs text-muted-foreground\"); w.style.cssText = \"display:flex;align-items:center;gap:.5rem\";\n"
+    "      const n = el(\"span\", \"\", lab); n.style.cssText = \"width:9.5em;flex:none\";\n"
+    "      const r = el(\"input\"); r.type = \"range\"; r.min = 0; r.max = 100; r.step = 5; r.style.cssText = \"flex:1;min-width:0;accent-color:var(--primary)\";\n"
+    "      const v = el(\"span\", \"\", \"\"); v.style.cssText = \"width:2.6em;text-align:right\";\n"
+    "      w.append(n, r, v); grid.append(w); sl[k] = { r, v };\n"
+    "      r.addEventListener(\"input\", () => { v.textContent = r.value; });\n"
+    "      r.addEventListener(\"change\", () => { const ta = envBox(); if (!ta) return; vwrite(ta, collect()); });\n"
+    "    }\n"
+    "    const sels = {}; const selrow = el(\"div\"); selrow.style.cssText = \"display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem\";\n"
+    "    selrow.append(pre);\n"
+    "    for (const [k, lab, opts] of VSEL) {\n"
+    "      const w = el(\"label\", \"text-xs text-muted-foreground\"); w.style.cssText = \"display:flex;align-items:center;gap:.5rem\";\n"
+    "      const s2 = el(\"select\", cls + \" x2-select\"); s2.style.cssText = \"cursor:pointer\";\n"
+    "      for (const [v, n] of opts) { const o = el(\"option\", \"\", n); o.value = v; s2.append(o); }\n"
+    "      w.append(el(\"span\", \"\", lab), s2); selrow.append(w); sels[k] = s2;\n"
+    "      s2.addEventListener(\"change\", () => { const ta = envBox(); if (!ta) return; vwrite(ta, collect()); });\n"
+    "    }\n"
+    "    row.append(txt, selrow, grid);\n"
+    "    pre.addEventListener(\"change\", () => {\n"
+    "      const ta = envBox(); if (!ta || pre.value === \"Personnalisé\") return;\n"
+    "      const p = VPRE[pre.value], o = collect(); for (const [k, , d] of VIDS) o[k] = p[k] != null ? p[k] : d; vwrite(ta, o);\n"
+    "    });\n"
+    "    row.x2sync = () => {\n"
+    "      const ta = envBox(); if (!ta) return; const o = vparse(ta.value);\n"
+    "      for (const [k] of VIDS) { sl[k].r.value = o[k]; sl[k].v.textContent = o[k]; }\n"
+    "      for (const [k] of VSEL) { sels[k].value = o[k]; styleLike(sels[k], ta); }\n"
+    "      styleLike(pre, ta);\n"
+    "      pre.value = Object.keys(VPRE).find((n) => VIDS.filter(([k]) => k !== \"SIDE\").every(([k, , d]) => (VPRE[n][k] != null ? VPRE[n][k] : d) === o[k])) || \"Personnalisé\";\n"
+    "    };\n"
+    "    return row;\n"
+    "  };\n"
     "  const place = () => {\n"
     "    const ta = envBox();\n"
     "    let row = document.querySelector(\"[data-x2sl]\");\n"
-    "    if (!ta) { if (row) row.remove(); const n = document.querySelector(\"[data-x2net]\"); if (n) n.remove(); return; }\n"
+    "    if (!ta) { if (row) row.remove(); for (const q of [\"[data-x2net]\", \"[data-x2vid]\"]) { const n = document.querySelector(q); if (n) n.remove(); } return; }\n"
     "    if (!row) {\n"
     "      row = build();\n"
     "      // section « Affichage » / « Display » si elle existe, sinon juste avant le champ Environnement\n"
@@ -3118,14 +3193,16 @@ static const char ui_js[] =
     "        if (last) last.after(row); else card.append(row);\n"
     "      } else ta.parentElement.before(row);\n"
     "    }\n"
+    "    let vid = document.querySelector(\"[data-x2vid]\");\n"
+    "    if (!vid) { vid = buildVid(); row.after(vid); }\n"
     "    let net = document.querySelector(\"[data-x2net]\");\n"
-    "    if (!net) { net = buildNet(); row.after(net); }\n"
-    "    if (document.activeElement !== ta) { row.x2sync(); net.x2sync(); }\n"
+    "    if (!net) { net = buildNet(); vid.after(net); }\n"
+    "    if (document.activeElement !== ta) { row.x2sync(); vid.x2sync(); net.x2sync(); }\n"
     "  };\n"
     "  let pending = false;\n"
     "  new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; place(); }); } })\n"
     "    .observe(document.documentElement, { childList: true, subtree: true });\n"
-    "  document.addEventListener(\"input\", (e) => { if (e.target === envBox()) { for (const r of document.querySelectorAll(\"[data-x2sl],[data-x2net]\")) r.x2sync(); } }, true);\n"
+    "  document.addEventListener(\"input\", (e) => { if (e.target === envBox()) { for (const r of document.querySelectorAll(\"[data-x2sl],[data-x2vid],[data-x2net]\")) r.x2sync(); } }, true);\n"
     "  place();\n"
     "})();\n"
     "// Section « Commandes » renommée « Configuration Steam Deck », et sous-section « Manette ou stick USB » :\n"
@@ -4105,7 +4182,7 @@ __attribute__((constructor)) static void start(void) {
     hook_netplay();
     hook_stick();
     fix_kof2002();
-    if (sl_force > 0 || net_on) overlay_install();
+    if (sl_force > 0 || net_on || vid_int) overlay_install();
     signal(SIGPIPE, SIG_IGN);
     for (int i = 0; i < 2; i++) {
         int fd = i ? STDERR_FILENO : STDOUT_FILENO, p[2];

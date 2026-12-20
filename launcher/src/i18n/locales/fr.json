@@ -70,10 +70,12 @@
       "emptyText": "Mets chaque jeu dans son propre dossier nommé <code>Nom du jeu.x2</code> dans {{path}} (le dossier ROMs d’ES-DE), puis actualise."
     },
     "sections": {
-      "fighting": "Versus fighting",
-      "shmup": "Shmup",
+      "fighting": "Taito Type X · Combat",
+      "shmup": "Taito Type X · Shmup",
+      "neogeo": "Neo-Geo",
+      "hng64": "Hyper Neo-Geo 64",
       "konami": "KONAMI",
-      "other": "Autres",
+      "other": "Taito Type X · Autres",
       "favorites": "Favoris",
       "popular": "Populaires en ligne"
     },
@@ -169,7 +171,7 @@
     "notAssigned": "Non attribué",
     "resetOne": "Revenir au réglage du jeu",
     "resetAll": "Tout réinitialiser",
-    "other": "Autres",
+    "other": "Autre",
     "fixed": "Start, Back (pièce ; maintenir pour le menu de test) et la croix directionnelle gardent leur rôle.",
     "readFailed": "Impossible de lire la manette",
     "test": "Test",
@@ -300,7 +302,7 @@
     "copyFailed": "Impossible de copier le rapport."
   },
   "about": {
-    "description": "Recompilation statique des jeux d'arcade Taito Type X et Type X2 : le code x86 de chaque jeu est traduit en C et compilé en code natif, Windows, Direct3D, DirectSound et la carte d'E/S JVS étant fournis par le runtime.",
+    "description": "Recompilation statique de jeux d'arcade (Taito Type X et Type X2, Neo-Geo MVS, Hyper Neo-Geo 64) : le code x86 de chaque jeu est traduit en C et compilé en code natif, Windows, Direct3D, DirectSound et la carte d'E/S JVS étant fournis par le runtime.",
     "settings": "Launcher",
     "language": "Langue",
     "languageSystem": "Celle du système",

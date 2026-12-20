@@ -71,6 +71,8 @@
     "sections": {
       "fighting": "Versus fighting",
       "shmup": "Shmup",
+      "neogeo": "Neo-Geo",
+      "hng64": "Hyper Neo-Geo 64",
       "konami": "KONAMI",
       "other": "Andere",
       "favorites": "Favoriten",

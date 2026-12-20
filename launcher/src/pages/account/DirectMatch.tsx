@@ -43,7 +43,7 @@ export function DirectMatch() {
     }
   };
   const friend = friends.find((f) => f.name === s.friend);
-  const games = (data?.games ?? []).filter((g) => g.supported && g.found && !g.info?.script && g.library.state === "ready");
+  const games = (data?.games ?? []).filter((g) => g.supported && g.found && (!g.info?.script || g.id.startsWith("neo-") || g.id.startsWith("hng-")) && g.library.state === "ready");
   const game = games.some((g) => g.id === s.game) ? s.game : games[0]?.id ?? "";
   const set = (p: Partial<Saved>) =>
     setS((o) => {

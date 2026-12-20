@@ -4,7 +4,7 @@
   if (window.__x2sl) return;
   window.__x2sl = true;
   const RX = /^\s*X2FIX_SCANLINES(_LINES)?\s*=/;
-  const envBox = () => document.querySelector('textarea[placeholder="X2_TOUCH=0"]');
+  const envBox = () => document.querySelector('textarea[placeholder="X2_TOUCH=0"],textarea[placeholder="SA_FPS=60"]');
   const parse = (t) => {
     const f = t.match(/^\s*X2FIX_SCANLINES\s*=\s*(\d+)/m), l = t.match(/^\s*X2FIX_SCANLINES_LINES\s*=\s*(\d+)/m);
     return { on: !!f && +f[1] > 0, force: f && +f[1] > 0 ? +f[1] : 50, lines: l ? +l[1] : 240 };
@@ -145,7 +145,7 @@
     cinfo.append(cname, crank, cbar, cstat); card.append(emb, cinfo);
     const showCard = () => {
       const m = location.hash.match(/^#game:([^:/?]+)/), id = m ? decodeURIComponent(m[1]) : "";
-      if (!id || id === "ikaruga") { card.style.display = "none"; return; }
+      if (!id || ["ikaruga", "akaikatana", "raiden3", "raiden4", "senjinaleste"].includes(id)) { card.style.display = "none"; return; }
       card.style.display = "flex";
       const d = (window.__x2rank || {})[id] || [0, 0, 0, 0], r = Math.max(0, Math.min(45, d[0] | 0));
       if (window.__x2ranks) { emb.style.backgroundImage = "url(" + window.__x2ranks + ")"; emb.style.backgroundPosition = -(r % 4) * 160 + "px " + -Math.floor(r / 4) * 60 + "px"; }
@@ -198,10 +198,65 @@
     row.x2sync = sync;
     return row;
   };
+  // Effets vidéo (X2VID_*, lus par x2-player) : bombé, scanlines, masque, vignette, halo, pixels nets, luminosité, saturation
+  const VRX = /^\s*X2VID_[A-Z]+\s*=/;
+  const VIDS = [["CURVE", "Écran bombé", 0], ["SCAN", "Scanlines", 0], ["MASK", "Masque de phosphore", 0], ["VIGN", "Vignette", 0],
+    ["BLOOM", "Halo lumineux", 0], ["SHARP", "Pixels nets", 0], ["BRIGHT", "Luminosité", 50], ["SAT", "Saturation", 50], ["SIDE", "Bords flous (écran large)", 0]];
+  const VSEL = [["SCALE", "Mise à l'échelle", [["0", "Ajustée à la fenêtre"], ["1", "Pixels entiers"]]],
+    ["ASPECT", "Format de l'image", [["0", "Original du jeu"], ["1", "4:3"], ["2", "16:9"], ["3", "Étiré (plein écran)"]]]];
+  const VPRE = { "Aucun": {}, "CRT léger": { SCAN: 30, MASK: 15, VIGN: 20, BLOOM: 15 }, "CRT arcade": { CURVE: 35, SCAN: 55, MASK: 30, VIGN: 40, BLOOM: 30, SHARP: 40, BRIGHT: 58, SAT: 58 },
+    "Vieux téléviseur": { CURVE: 70, SCAN: 60, MASK: 40, VIGN: 60, BLOOM: 45, BRIGHT: 60, SAT: 45 }, "Pixels nets": { SHARP: 70 } };
+  const vparse = (t) => { const o = {}; for (const [k, , d] of VIDS) { const m = t.match(new RegExp("^\\s*X2VID_" + k + "\\s*=\\s*(\\d+)", "m")); o[k] = m ? Math.min(100, +m[1]) : d; } for (const [k] of VSEL) { const m = t.match(new RegExp("^\\s*X2VID_" + k + "\\s*=\\s*(\\d+)", "m")); o[k] = m ? m[1] : "0"; } return o; };
+  const vwrite = (ta, o) => setEnv(ta, VRX, [...VIDS.filter(([k, , d]) => o[k] !== d).map(([k]) => "X2VID_" + k + "=" + o[k]), ...VSEL.filter(([k]) => o[k] && o[k] !== "0").map(([k]) => "X2VID_" + k + "=" + o[k])]);
+  const buildVid = () => {
+    const row = el("div", "flex flex-col items-stretch gap-3 px-5 py-3.5");
+    row.dataset.x2vid = "1";
+    const txt = el("div", "min-w-0");
+    txt.append(el("div", "text-sm font-medium", "Effets vidéo (CRT)"),
+      el("div", "mt-0.5 text-xs leading-relaxed text-muted-foreground",
+        "Écran bombé, scanlines, masque de phosphore, vignette, halo, pixels nets, luminosité et saturation, appliqués à l'image du jeu (rendu Vulkan). Pris en compte au prochain lancement."));
+    const cls = "rounded-lg border border-input bg-secondary px-2 py-1 text-xs";
+    const pre = el("select", cls + " x2-select"); pre.style.cssText = "cursor:pointer";
+    for (const n of ["Personnalisé", ...Object.keys(VPRE)]) { const o = el("option", "", n); o.value = n; pre.append(o); }
+    const grid = el("div"); grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:.5rem 1.5rem";
+    const sl = {};
+    const collect = () => { const o = {}; for (const [kk] of VIDS) o[kk] = +sl[kk].r.value; for (const [kk] of VSEL) o[kk] = sels[kk].value; return o; };
+    for (const [k, lab] of VIDS) {
+      const w = el("label", "text-xs text-muted-foreground"); w.style.cssText = "display:flex;align-items:center;gap:.5rem";
+      const n = el("span", "", lab); n.style.cssText = "width:9.5em;flex:none";
+      const r = el("input"); r.type = "range"; r.min = 0; r.max = 100; r.step = 5; r.style.cssText = "flex:1;min-width:0;accent-color:var(--primary)";
+      const v = el("span", "", ""); v.style.cssText = "width:2.6em;text-align:right";
+      w.append(n, r, v); grid.append(w); sl[k] = { r, v };
+      r.addEventListener("input", () => { v.textContent = r.value; });
+      r.addEventListener("change", () => { const ta = envBox(); if (!ta) return; vwrite(ta, collect()); });
+    }
+    const sels = {}; const selrow = el("div"); selrow.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem";
+    selrow.append(pre);
+    for (const [k, lab, opts] of VSEL) {
+      const w = el("label", "text-xs text-muted-foreground"); w.style.cssText = "display:flex;align-items:center;gap:.5rem";
+      const s2 = el("select", cls + " x2-select"); s2.style.cssText = "cursor:pointer";
+      for (const [v, n] of opts) { const o = el("option", "", n); o.value = v; s2.append(o); }
+      w.append(el("span", "", lab), s2); selrow.append(w); sels[k] = s2;
+      s2.addEventListener("change", () => { const ta = envBox(); if (!ta) return; vwrite(ta, collect()); });
+    }
+    row.append(txt, selrow, grid);
+    pre.addEventListener("change", () => {
+      const ta = envBox(); if (!ta || pre.value === "Personnalisé") return;
+      const p = VPRE[pre.value], o = collect(); for (const [k, , d] of VIDS) o[k] = p[k] != null ? p[k] : d; vwrite(ta, o);
+    });
+    row.x2sync = () => {
+      const ta = envBox(); if (!ta) return; const o = vparse(ta.value);
+      for (const [k] of VIDS) { sl[k].r.value = o[k]; sl[k].v.textContent = o[k]; }
+      for (const [k] of VSEL) { sels[k].value = o[k]; styleLike(sels[k], ta); }
+      styleLike(pre, ta);
+      pre.value = Object.keys(VPRE).find((n) => VIDS.filter(([k]) => k !== "SIDE").every(([k, , d]) => (VPRE[n][k] != null ? VPRE[n][k] : d) === o[k])) || "Personnalisé";
+    };
+    return row;
+  };
   const place = () => {
     const ta = envBox();
     let row = document.querySelector("[data-x2sl]");
-    if (!ta) { if (row) row.remove(); const n = document.querySelector("[data-x2net]"); if (n) n.remove(); return; }
+    if (!ta) { if (row) row.remove(); for (const q of ["[data-x2net]", "[data-x2vid]"]) { const n = document.querySelector(q); if (n) n.remove(); } return; }
     if (!row) {
       row = build();
       // section « Affichage » / « Display » si elle existe, sinon juste avant le champ Environnement
@@ -213,14 +268,16 @@
         if (last) last.after(row); else card.append(row);
       } else ta.parentElement.before(row);
     }
+    let vid = document.querySelector("[data-x2vid]");
+    if (!vid) { vid = buildVid(); row.after(vid); }
     let net = document.querySelector("[data-x2net]");
-    if (!net) { net = buildNet(); row.after(net); }
-    if (document.activeElement !== ta) { row.x2sync(); net.x2sync(); }
+    if (!net) { net = buildNet(); vid.after(net); }
+    if (document.activeElement !== ta) { row.x2sync(); vid.x2sync(); net.x2sync(); }
   };
   let pending = false;
   new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; place(); }); } })
     .observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener("input", (e) => { if (e.target === envBox()) { for (const r of document.querySelectorAll("[data-x2sl],[data-x2net]")) r.x2sync(); } }, true);
+  document.addEventListener("input", (e) => { if (e.target === envBox()) { for (const r of document.querySelectorAll("[data-x2sl],[data-x2vid],[data-x2net]")) r.x2sync(); } }, true);
   place();
 })();
 // Section « Commandes » renommée « Configuration Steam Deck », et sous-section « Manette ou stick USB » :

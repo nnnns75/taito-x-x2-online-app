@@ -13,7 +13,7 @@ export function AboutPage() {
   const kit = data.kit ? `${data.kit.kind === "bundled" ? t("about.kitBundled") : t("about.kitCheckout")}: ${data.kit.source}` : t("about.kitMissing");
   return (
     <>
-      <PageHeader kicker={t("nav.about")} title="Type X Recomp" description={t("about.description")} />
+      <PageHeader kicker={t("nav.about")} title="Multi-Arcade Recomp" description={t("about.description")} />
       <Section title={t("about.settings")}>
         <LanguageRow language={data.language} />
         <SkinRow />

@@ -31,7 +31,7 @@ export function Brand() {
     <div className="flex items-center gap-2.5 max-md:justify-center">
       <img src={appIcon} alt="" className={cn("size-9 rounded-md")} />
       <div className="leading-tight max-md:hidden">
-        <div className="font-display text-sm font-bold tracking-[0.18em]">TYPE X</div>
+        <div className="font-display text-sm font-bold tracking-[0.18em]">MULTI-ARCADE</div>
         <div className="font-display text-[10px] tracking-[0.3em] text-muted-foreground">RECOMP</div>
       </div>
     </div>

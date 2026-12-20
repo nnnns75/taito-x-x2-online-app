@@ -7,6 +7,36 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.6 - 2026-12-20 (nnnns75)
+
+### Multi-Arcade Recomp
+- L'application s'appelle désormais **Multi-Arcade Recomp** (Taito Type X, Neo-Geo, Hyper Neo-Geo 64, KONAMI).
+- Attention : le dossier `usr/lib/<nom du produit>/kit` de l'AppImage doit porter ce nom, sinon le launcher
+  ne trouve pas `x2-player`.
+
+### Section Neo-Geo (Linux / Steam Deck)
+- 47 jeux Neo-Geo MVS lancés par [neogecomp](https://github.com/tmcleroy/neogecomp) (GPL-3.0, recompilation
+  statique, jeux natifs). Aucun fichier du projet n'est redistribué : télécharger la version Linux de
+  neogecomp, la mettre dans `~/Applications/Neogecomp`, les ROMs MAME et `neogeo.zip` dans `~/Emulation/roms/neogeo`.
+- `tools/neogeo/neo-run.sh` traduit les réglages du launcher (jeu en ligne, effets vidéo) en options de neogecomp.
+  `tools/neogeo/gen_art.py` fabrique les artworks de la bibliothèque.
+
+### Section Hyper Neo-Geo 64
+- Fatal Fury: Wild Ambition, Samurai Shodown 64 et Warriors Rage (recompilations Windows, lancées sous Wine).
+  `tools/hng64/hng-run.sh` les lance ; il active le backend SDL de Wine pour que la manette du Deck soit vue en XInput.
+- Jeu en ligne : le rollback intégré aux recomp (`--netplay-host` / `--netplay-join`) est relié au launcher et au lobby.
+- `tools/hng64/patch_d3d_effets.py` ajoute aux recomp les effets vidéo ci-dessous (shader final Direct3D 11).
+
+### Lobby
+- Les jeux Neo-Geo et Hyper Neo-Geo 64 sont annoncés au lobby et proposés en partie directe.
+
+### Effets vidéo
+- Nouveau réglage « Effets vidéo (CRT) » : écran bombé, scanlines, masque de phosphore, vignette, halo, pixels nets,
+  luminosité, saturation, avec des préréglages ; rendu Vulkan de `x2-player` (variables `X2VID_*`).
+- Mise à l'échelle en pixels entiers, format d'image (original, 4:3, 16:9, étiré) et bords flous autour d'une image
+  plus étroite que la fenêtre.
+- Pour les jeux Neo-Geo : traduits en shaders de neogecomp ; pour les Hyper Neo-Geo 64 : filtre d'écran et forme de l'image.
+
 ## 0.9.5 - 2026-12-12 (nnnns75)
 
 ### Nouveaux jeux (NESiCAxLive)

@@ -35,7 +35,7 @@ export function TopTabs() {
   return (
     <header className="drag fixed inset-x-0 top-0 z-20 sf-top border-b-2 border-[var(--sf-accent)]" data-tauri-drag-region>
       <div className="flex h-20 items-center gap-4 px-5">
-        <img src={appIcon} alt="Type X Recomp" title={`Type X Recomp v${data?.version ?? ""}`} className="size-10 shrink-0 rounded-lg" />
+        <img src={appIcon} alt="Multi-Arcade Recomp" title={`Multi-Arcade Recomp v${data?.version ?? ""}`} className="size-10 shrink-0 rounded-lg" />
         <nav className="no-drag flex min-w-0 flex-1 items-center justify-center gap-0.5">
           <Key className="mr-2 shrink-0">LB</Key>
           {tabs.map(([p, label]) => {

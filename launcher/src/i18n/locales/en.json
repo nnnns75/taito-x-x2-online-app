@@ -69,10 +69,12 @@
       "emptyText": "Put each game in its own folder named <code>Game name.x2</code> in {{path}} (ES-DE's ROMs folder), then refresh."
     },
     "sections": {
-      "fighting": "Versus fighting",
-      "shmup": "Shmup",
+      "fighting": "Taito Type X · Versus fighting",
+      "shmup": "Taito Type X · Shmup",
+      "neogeo": "Neo-Geo",
+      "hng64": "Hyper Neo-Geo 64",
       "konami": "KONAMI",
-      "other": "Other",
+      "other": "Taito Type X · Other",
       "favorites": "Favourites",
       "popular": "Popular online"
     },

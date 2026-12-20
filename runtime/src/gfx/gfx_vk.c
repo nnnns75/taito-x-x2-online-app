@@ -3064,7 +3064,7 @@ static void ov_init(VkFormat fmt) {
         VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL,
                                               VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, 1, &lb};
         VK_CHECK(vkCreateDescriptorSetLayout(dev, &dl, NULL, &ov_dsl));
-        VkPushConstantRange pr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};
+        VkPushConstantRange pr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 80};
         VkPipelineLayoutCreateInfo pl = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &ov_dsl, 1, &pr};
         VK_CHECK(vkCreatePipelineLayout(dev, &pl, NULL, &ov_layout));
         VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -3097,9 +3097,33 @@ static void ov_init(VkFormat fmt) {
                   .src = "#version 450\n"
                          "layout(location=0) in vec2 uv;\n"
                          "layout(set=0, binding=0) uniform sampler2D img;\n"
-                         "layout(push_constant) uniform P { vec4 col; int mode; } pc;\n"
+                         "layout(push_constant) uniform P { vec4 col; int mode; int pad0, pad1, pad2; vec4 a; vec4 b; vec4 c; } pc;\n"
                          "layout(location=0) out vec4 o;\n"
+                         "// CRT : a = (courbure, scanlines, masque, vignette) ; b = (luminosite, nettete, halo, saturation) ; c = (lignes, 0, 0, 0), tout de 0 a 1 sauf lignes\n"
+                         "vec3 smp(vec2 q) { return texture(img, q).rgb; }\n"
+                         "vec4 crt() {\n"
+                         "  vec2 sz = vec2(textureSize(img, 0));\n"
+                         "  vec2 cc = uv * 2.0 - 1.0;\n"
+                         "  float k = pc.a.x * 0.45;\n"
+                         "  vec2 d = cc * (1.0 + k * cc.yx * cc.yx);\n"
+                         "  vec2 q = d * 0.5 + 0.5;\n"
+                         "  vec2 e = abs(d);\n"
+                         "  float edge = 1.0 - smoothstep(1.0 - 0.012, 1.0, max(e.x, e.y));\n"
+                         "  if (edge <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);\n"
+                         "  vec2 sq = q;\n"
+                         "  if (pc.b.y > 0.0) { vec2 p = q * sz; vec2 fl = floor(p); vec2 fr = p - fl; float s = 1.0 + pc.b.y * 3.0; fr = clamp((fr - 0.5) * s + 0.5, 0.0, 1.0); sq = (fl + fr) / sz; }\n"
+                         "  vec3 col = smp(sq);\n"
+                         "  if (pc.b.z > 0.0) { vec2 o1 = 1.5 / sz; vec3 g = (smp(sq + vec2(o1.x, 0.0)) + smp(sq - vec2(o1.x, 0.0)) + smp(sq + vec2(0.0, o1.y)) + smp(sq - vec2(0.0, o1.y))) * 0.25; col += pc.b.z * max(g - 0.35, 0.0) * 1.2; }\n"
+                         "  if (pc.a.y > 0.0) { float row = q.y * pc.c.x; float w = 0.5 - 0.5 * cos(6.2831853 * row); float lum = dot(col, vec3(0.299, 0.587, 0.114)); col *= 1.0 - pc.a.y * w * (1.0 - 0.45 * lum); }\n"
+                         "  if (pc.a.z > 0.0) { float ph = mod(floor(gl_FragCoord.x), 3.0); vec3 m = vec3(ph < 0.5 ? 1.0 : 0.0, abs(ph - 1.0) < 0.5 ? 1.0 : 0.0, ph > 1.5 ? 1.0 : 0.0); col *= mix(vec3(1.0), m * 2.0 + 0.4, pc.a.z); }\n"
+                         "  if (pc.b.w != 0.5) { float l = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(vec3(l), col, pc.b.w * 2.0); }\n"
+                         "  col *= pc.b.x * 2.0;\n"
+                         "  col *= 1.0 - pc.a.w * 0.6 * dot(cc, cc) * 0.5;\n"
+                         "  return vec4(col * edge, 1.0);\n"
+                         "}\n"
                          "void main() {\n"
+                         "  if (pc.mode == 4) { o = crt(); return; }\n"
+                         "  if (pc.mode == 5) { vec3 c = vec3(0.0); float r = 0.012 + pc.col.a * 0.05; for (int i = 0; i < 24; i++) { float a = float(i) * 2.399963; float d = sqrt((float(i) + 0.5) / 24.0) * r; c += texture(img, uv + vec2(cos(a) * d * 0.5625, sin(a) * d)).rgb; } o = vec4(c / 24.0 * pc.col.r, 1.0); return; }\n"
                          "  vec4 t = texture(img, uv);\n"
                          "  if (pc.mode == 2) { o = vec4(t.rgb, 1.0); return; }\n"
                          "  if (pc.mode == 3) { o = vec4(t.rgb, t.a * pc.col.a); return; }\n"
@@ -3158,6 +3182,40 @@ static void ov_init(VkFormat fmt) {
     ov_pipe_fmt = fmt;
 }
 
+/* Effets vidéo (X2VID_*, 0-100) : CURVE bombé, SCAN lignes de balayage, MASK masque de phosphore,
+ * VIGN vignette, BRIGHT luminosité (50 = neutre), SHARP pixels nets, BLOOM halo, SAT saturation
+ * (50 = neutre), LINES nombre de lignes de balayage. Aucun réglé : image inchangée. */
+static float vid_p[12];
+static bool vid_on;
+static int vid_aspect;  /* X2VID_ASPECT: 0 origine, 1 4:3, 2 16:9, 3 étiré */
+static float vid_side;  /* X2VID_SIDE 0-100 : bords flous autour de l'image */
+u32 x2_vid_src[2];      /* taille de l'image du jeu, lue par x2-utf8fix.so (pixels entiers) */
+static void vid_init(void) {
+    static bool done;
+    if (done) return;
+    done = true;
+    static const char *n[] = {"X2VID_CURVE", "X2VID_SCAN", "X2VID_MASK", "X2VID_VIGN", "X2VID_BRIGHT", "X2VID_SHARP", "X2VID_BLOOM", "X2VID_SAT"};
+    static const float neutral[] = {0, 0, 0, 0, 50, 0, 0, 50};
+    for (int i = 0; i < 8; i++) {
+        const char *v = getenv(n[i]);
+        int x = v && *v ? atoi(v) : (int)neutral[i];
+        if (x < 0) x = 0;
+        if (x > 100) x = 100;
+        vid_p[i] = (float)x / 100.0f;
+        if (x != (int)neutral[i]) vid_on = true;
+    }
+    const char *as = getenv("X2VID_ASPECT");
+    vid_aspect = as && *as ? atoi(as) : 0;
+    const char *sd = getenv("X2VID_SIDE");
+    vid_side = sd && *sd ? (float)atoi(sd) / 100.0f : 0;
+    if (vid_side < 0) vid_side = 0;
+    if (vid_side > 1) vid_side = 1;
+    const char *l = getenv("X2VID_LINES");
+    int ln = l && *l ? atoi(l) : 240;
+    vid_p[8] = (float)(ln >= 32 && ln <= 2160 ? ln : 240);
+    if (vid_on) x2_log("vulkan: effets vidéo curve=%g scan=%g mask=%g vign=%g bright=%g sharp=%g bloom=%g sat=%g lignes=%g", vid_p[0], vid_p[1], vid_p[2], vid_p[3], vid_p[4], vid_p[5], vid_p[6], vid_p[7], vid_p[8]);
+}
+
 static void ov_quad_draw(VkCommandBuffer c, VkSampler samp, VkImageView view, int mode, const float col[4], float x,
                          float y, float w, float h) {
     VkDescriptorImageInfo ii = {samp, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -3170,7 +3228,9 @@ static void ov_quad_draw(VkCommandBuffer c, VkSampler samp, VkImageView view, in
     struct {
         float col[4];
         s32 mode, pad[3];
-    } pc = {{col[0], col[1], col[2], col[3]}, mode, {0}};
+        float a[4], b[4], c[4];
+    } pc = {{col[0], col[1], col[2], col[3]}, mode, {0}, {0}, {0}, {0}};
+    if (mode == 4) memcpy(pc.a, vid_p, sizeof vid_p);
     vkCmdPushConstants(c, ov_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
     VkViewport v = {x, y, w, h, 0, 1};
     vkCmdSetViewport(c, 0, 1, &v);
@@ -3245,7 +3305,13 @@ void gfx_vk_present(u32 ww, u32 wh) {
     float ih = (float)t->h;
     if (t->w * 3 == t->h * 4 && x2_game_letterboxed()) ih = (float)(t->w * 9 / 16);
     s32 x0, yy0, vw, vh;
-    gfx_present_fit(sc_extent.width, sc_extent.height, (float)t->w / ih, &x0, &yy0, &vw, &vh);
+    vid_init();
+    float asp = (float)t->w / ih;
+    if (vid_aspect == 1) asp = 4.0f / 3.0f;
+    else if (vid_aspect == 2) asp = 16.0f / 9.0f;
+    else if (vid_aspect == 3) asp = (float)sc_extent.width / (float)sc_extent.height;
+    x2_vid_src[0] = t->w, x2_vid_src[1] = (u32)ih;
+    gfx_present_fit(sc_extent.width, sc_extent.height, asp, &x0, &yy0, &vw, &vh);
     x2_present_rect[0] = x0, x2_present_rect[1] = yy0, x2_present_rect[2] = vw, x2_present_rect[3] = vh;
     /* One pass that clears to black and draws the image as a quad. A clear and a scaling blit
      * left a block of garbage on Mali in the screen tile where the picture ends (beside a 4:3
@@ -3264,12 +3330,20 @@ void gfx_vk_present(u32 ww, u32 wh) {
     ri.pColorAttachments = &ca;
     pvkCmdBeginRendering(c, &ri);
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, ov_pipe);
+    if (vid_side > 0 && (vw < (s32)sc_extent.width - 8 || vh < (s32)sc_extent.height - 8)) {
+        /* bords flous : l'image du jeu étirée sur toute la fenêtre, floutée et assombrie, sous l'image */
+        VkRect2D all = {{0, 0}, sc_extent};
+        vkCmdSetScissor(c, 0, 1, &all);
+        const float side[4] = {0.5f, 0, 0, vid_side};
+        ov_quad_draw(c, ov_lin, t->view, 5, side, 0, 0, (float)sc_extent.width, (float)sc_extent.height);
+    }
     /* the whole image scaled to vw, its band (all of it, or KOF XIII Climax's) in the scissor */
     float full_h = (float)vh * (float)t->h / ih;
     VkRect2D sc = {{x0, yy0}, {(u32)vw, (u32)vh}};
     vkCmdSetScissor(c, 0, 1, &sc);
     static const float white[4] = {1, 1, 1, 1};
-    ov_quad_draw(c, ov_lin, t->view, 2, white, (float)x0, (float)yy0 - (full_h - (float)vh) / 2, (float)vw, full_h);
+    vid_init();
+    ov_quad_draw(c, ov_lin, t->view, vid_on ? 4 : 2, white, (float)x0, (float)yy0 - (full_h - (float)vh) / 2, (float)vw, full_h);
     ov_draw(c, sc_extent);
     pvkCmdEndRendering(c);
     barrier_raw(c, sc_img[idx], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);

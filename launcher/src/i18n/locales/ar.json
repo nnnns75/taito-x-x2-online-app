@@ -75,6 +75,8 @@
     "sections": {
       "fighting": "ألعاب القتال",
       "shmup": "ألعاب التصويب",
+      "neogeo": "Neo-Geo",
+      "hng64": "Hyper Neo-Geo 64",
       "konami": "KONAMI",
       "other": "أخرى",
       "favorites": "المفضلة",
