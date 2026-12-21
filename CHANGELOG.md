@@ -7,6 +7,14 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 0.9.7 - 2026-12-21 (nnnns75)
+
+### Correctifs
+- Le launcher indique enfin la bonne version (0.9.7) : la 0.9.6 affichait encore 0.9.5.
+- Paquet Linux : le dossier du zip n'a plus de numéro de version (`TypeX-Recomp/`), il remplace donc
+  la version précédente ; `installer-raccourci.sh` crée le raccourci « Multi-Arcade Recomp ».
+- LISEZMOI mis à jour (nom Multi-Arcade Recomp).
+
 ## 0.9.6 - 2026-12-20 (nnnns75)
 
 ### Multi-Arcade Recomp

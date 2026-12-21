@@ -1,10 +1,17 @@
-# Taito Type X / X2 Online
+# Multi-Arcade Recomp
+
+*(anciennement « Taito Type X / X2 Online » / « Type X Recomp »)*
 
 Version de [nnnns75](https://github.com/nnnns75), basée sur [Type X Recomp](https://github.com/PabloVSouza/typex2-recomp) (GPL v3), avec :
 
 - **Jeu en ligne** entre amis : un lobby (comptes, avatars, rangs, défis) hébergé sur un NAS, relié par
   Tailscale intégré à l'application (`lobby/`), et un module réseau pour Linux (`netplay/linux/`) et
   Windows (`netplay/windows/`, chargé comme `libz-1.dll`).
+- **0.9.6 / 0.9.7** : application renommée **Multi-Arcade Recomp** ; section **Neo-Geo** (47 jeux via
+  [neogecomp](https://github.com/tmcleroy/neogecomp), jeu en ligne par le lobby) ; section **Hyper Neo-Geo 64**
+  (Fatal Fury : Wild Ambition, Samurai Shodown 64 et Warriors Rage, rollback, manettes, sous Wine) ;
+  effets vidéo CRT (courbure, scanlines, masque, bloom, pixels entiers, bords flous) pour tous les jeux ;
+  pochettes pour tous les nouveaux jeux. Voir le [README](README.md) et le [CHANGELOG](CHANGELOG.md).
 - **Version Windows** compilée depuis Linux (llvm-mingw), en plus de Linux / SteamOS.
 - **0.9** : Raiden III / IV, Yatagarasu, Ikaruga, Akai Katana Shin, En-Eins, Chaos Breaker 2011 jouables ;
   Senjin Aleste (portage natif) ; partie directe IP à IP avec amis et ouverture automatique du port
@@ -19,9 +26,9 @@ Les mises à jour de l'application ne viennent que de ce dépôt (onglet Release
 
 Télécharger le paquet de son système dans **Releases** :
 
-- `TypeX-Recomp-0.9-Linux-SteamOS.zip` : extraire, lancer `TypeX-Recomp.AppImage`.
-- `TypeX-Recomp-0.9-Windows.zip` : extraire où l'on veut (garder le dossier entier), lancer
-  `Type X Recomp.exe`.
+- `TypeX-Recomp-<version>-Linux-SteamOS.zip` : extraire, lancer `./installer-raccourci.sh` puis le menu.
+- `TypeX-Recomp-<version>-Windows.zip` : extraire où l'on veut (garder le dossier entier), lancer
+  `Multi-Arcade Recomp.exe`.
 
 Aucun jeu n'est fourni : chacun utilise ses propres jeux. Le code généré à partir des jeux n'est jamais
 publié ici.

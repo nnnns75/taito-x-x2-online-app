@@ -1,12 +1,14 @@
 <p align="center">
-  <img src="launcher/src-tauri/icons/icon.png" width="180" alt="Taito Type X / X2 Online : logo Game Taito Station">
+  <img src="launcher/src-tauri/icons/icon.png" width="180" alt="Multi-Arcade Recomp">
 </p>
 
-<h1 align="center">Taito Type X / X2 Online</h1>
+<h1 align="center">Multi-Arcade Recomp</h1>
 
 <p align="center">
-  Les jeux d'arcade Taito Type X, Type X2 et NESiCAxLive, recompilés pour tourner nativement<br>
-  sur Linux / SteamOS (Steam Deck) et Windows, <b>avec un lobby et le jeu en ligne</b>.
+  <i>(anciennement « Taito Type X / X2 Online » et « Type X Recomp »)</i><br>
+  Des jeux d'arcade <b>recompilés</b> pour tourner nativement sur Linux / SteamOS (Steam Deck) et
+  Windows : <b>Taito Type X / X2 / NESiCAxLive</b>, <b>Neo-Geo MVS</b> et <b>Hyper Neo-Geo 64</b>,<br>
+  avec un lobby, le jeu en ligne et des effets vidéo CRT.
 </p>
 
 <p align="center">
@@ -16,13 +18,53 @@
 Version développée par **[nnnns75](https://github.com/nnnns75)** à partir de
 [typex2-recomp](https://github.com/PabloVSouza/typex2-recomp) de PabloVSouza (GPL v3), le
 recompilateur qui transforme le code de chaque jeu en code natif. Ce dépôt y ajoute tout le
-jeu en ligne, la version Steam Deck / Windows et de nouveaux jeux.
+jeu en ligne, la version Steam Deck / Windows, de nouveaux jeux et de nouvelles familles de jeux.
+
+## Les sections de l'application
+
+| Section | Contenu | Jeu en ligne | Plateforme |
+|---|---|---|---|
+| **Taito Type X** (Combat / Shmup / Autres) | jeux Type X, Type X2 et NESiCAxLive recompilés par ce projet | lobby, lockstep à délai | Linux, Windows |
+| **Neo-Geo** | 47 jeux Neo-Geo MVS via [neogecomp](https://github.com/tmcleroy/neogecomp) (GPL-3.0) | netcode de neogecomp, via le lobby | Linux / Steam Deck |
+| **Hyper Neo-Geo 64** | Fatal Fury : Wild Ambition, Samurai Shodown 64, Samurai Shodown 64 : Warriors Rage (recompilations de nnnns75) | rollback intégré aux recompilations, via le lobby | Linux / Steam Deck (sous Wine) |
+| **KONAMI** | GTI Club, Silent Hill, Otomedius, Metal Gear Arcade, Battle Gear 4 | non | Linux / Steam Deck |
+
+## Nouveautés de la 0.9.6 / 0.9.7
+
+**Renommage** : l'application s'appelle désormais **Multi-Arcade Recomp** (titre, logo, barre
+latérale, raccourcis). La section Taito s'appelle « Taito Type X ».
+
+**Section Neo-Geo** (47 jeux, via neogecomp)
+- Chaque jeu se lance en plein écran depuis sa fiche, avec ses propres ROM (aucune n'est fournie).
+- **Jeu en ligne** avec le netcode de neogecomp (connexion directe, sans service tiers) ; ces jeux
+  se défient et se rejoignent par le lobby comme les jeux Taito.
+- Pochettes dans l'interface pour les 47 jeux.
+- Jeux : Art of Fighting 3, Andro Dunos, Blazing Star, Breakers, Breakers Revenge, Garou : Mark of the Wolves, Kizuna Encounter, Magical Drop III, Metal Slug (1, 2, 3, 4, 5, X), Neo Drift Out, Neo Turf Masters, Power Instinct Matrimelee, Pulstar, Rage of the Dragons, Samurai Shodown II et V Special, Sengoku 3, Shock Troopers, SNK vs. Capcom SVC Chaos, Street Hoop, Strikers 1945 Plus, Super Dodge Ball, Super Sidekicks 1 à 3, The King of Fighters '94 (et Team Edit Edition) à 2003, The Last Blade 1 et 2, The Ultimate 11, Twinkle Star Sprites, Waku Waku 7, Windjammers.
+
+**Section Hyper Neo-Geo 64**
+- Fatal Fury : Wild Ambition, Samurai Shodown 64 et Samurai Shodown 64 : Warriors Rage, les trois
+  recompilations de nnnns75, lancées sous Wine (GE-Proton) avec un préfixe Wine dédié (`~/.local/share/hng64-prefix`).
+- **Rollback** intégré aux recompilations : défi et partie jouable par le lobby.
+- **Manettes** reconnues (XInput via le backend SDL de Wine, réglé tout seul au premier lancement).
+- Effets vidéo CRT appliqués directement dans le rendu D3D11 des recompilations.
+
+**Effets vidéo** (jeux Taito, Neo-Geo et Hyper Neo-Geo 64), page du jeu > « Effets vidéo (CRT) » :
+- Écran bombé (courbure), lignes de balayage, masque de phosphore, lueur (bloom), vignettage,
+  luminosité, saturation, netteté ;
+- préréglages : Aucun, CRT léger, CRT arcade, Vieux téléviseur, Pixels nets ;
+- **mise à l'échelle en pixels entiers**, format d'image (arcade 4:3, étiré, …) et **bords
+  flous** autour de l'image ; (pixels entiers : Linux seulement) ;
+- pour Neo-Geo, les réglages sont traduits en options de neogecomp (shader CRT, scanlines,
+  mise à l'échelle, bords) ; pour Hyper Neo-Geo 64, en filtre d'écran et forme d'image.
+
+**Correctifs 0.9.7**
+- Le launcher indique la bonne version (la 0.9.6 affichait encore 0.9.5).
+- Paquet Linux : le dossier du zip n'a plus de numéro de version (`TypeX-Recomp/`), donc il
+  remplace la version précédente ; le raccourci s'appelle « Multi-Arcade Recomp ».
+
+Le détail de chaque version est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Ce qu'apporte cette version (nnnns75)
-
-**0.9.5** : Rastan Saga, The Rumble Fish 2, Samurai Spirits Sen, Battle Fantasia, Daemon Bride ;
-section **KONAMI** (Linux / Steam Deck, voir [`tools/konami/installer.sh`](tools/konami/installer.sh)
-et le [journal des versions](CHANGELOG.md)).
 
 **Serveur et jeu en ligne**
 - **Serveur de lobby** (`lobby/server/`, Node.js + WebSocket + SQLite, hébergé sur un NAS) :
@@ -41,12 +83,16 @@ et le [journal des versions](CHANGELOG.md)).
 **Application**
 - Version **Linux / SteamOS** (Steam Deck) et version **Windows** portable (compilée depuis Linux).
 - Bibliothèque : favoris, jeux populaires, logos et informations (date de sortie, éditeur)
-  récupérés automatiquement, apparences Taito Station / Nuit.
+  récupérés automatiquement, apparences Taito Station / Nuit, pochettes pour tous les jeux.
 - Manettes : stick arcade ou manette branché = joueur 1, réglages des boutons par jeu, schémas de
-  panneaux (Vewlix, Astro City, Egret…), filtre scanlines.
+  panneaux (Vewlix, Astro City, Egret…).
 - Mises à jour proposées par l'application à chaque nouvelle version de ce dépôt.
+- Menu horizontal façon jeu de combat (bêta), plusieurs langues dont l'arabe.
 
-## Jeux ajoutés par cette version
+**0.9.5** : Rastan Saga, The Rumble Fish 2, Samurai Spirits Sen, Battle Fantasia, Daemon Bride ;
+section **KONAMI** (Linux / Steam Deck, voir [`tools/konami/installer.sh`](tools/konami/installer.sh)).
+
+## Jeux Taito ajoutés par cette version
 
 | Jeu | Support | Année | État |
 |---|---|---|---|
@@ -68,24 +114,39 @@ et le [journal des versions](CHANGELOG.md)).
 Plus tous les jeux du projet d'origine (KOF XII, XIII, XIII Climax, '98 UM, '98 UM FE, 2002 UM,
 Maximum Impact Regulation A, SSF4 AE, BlazBlue CT / CS, Samurai Shodown EoD, Gouketsuji).
 
+Plus tous les jeux du projet d'origine (KOF XII, XIII, XIII Climax, '98 UM, '98 UM FE, 2002 UM,
+Maximum Impact Regulation A, SSF4 AE, BlazBlue CT / CS, Samurai Shodown EoD, Gouketsuji).
+
 ## Installer
 
 Dans **[Releases](https://github.com/nnnns75/taito-x-x2-online-app/releases)** :
 
-- `TypeX-Recomp-0.9-Linux-SteamOS.zip` : extraire, lancer `installer-raccourci.sh` une fois (ou
-  directement `TypeX-Recomp.AppImage`).
-- `TypeX-Recomp-0.9-Windows.zip` : extraire (garder le dossier entier), lancer `Type X Recomp.exe`.
+- `TypeX-Recomp-<version>-Linux-SteamOS.zip` : extraire, lancer `./installer-raccourci.sh` une fois
+  (ajoute « Multi-Arcade Recomp » au menu), puis lancer depuis le menu ou `./typex-recomp.sh`.
+  Mise à jour : remplacer l'ancien dossier ; bibliothèque et réglages sont conservés.
+- `TypeX-Recomp-<version>-Windows.zip` : extraire (garder le dossier entier), lancer
+  `Multi-Arcade Recomp.exe`. Les sections Neo-Geo et Hyper Neo-Geo 64 ne sont pas disponibles sous
+  Windows (leurs lanceurs sont des scripts bash).
 
-Aucun jeu n'est fourni : chacun utilise ses propres copies (format TeknoParrot accepté). Le code
-généré à partir des jeux n'est jamais publié ici. Détails en français : [LISEZMOI.md](LISEZMOI.md) ;
-nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md).
+**Neo-Geo** : le paquet Linux contient `neogeo/` (lanceur `neo-run.sh`) ; installer les binaires de
+[neogecomp](https://github.com/tmcleroy/neogecomp) dans `~/Applications/Neogecomp/` et fournir ses
+ROM. **Hyper Neo-Geo 64** : `hng64/` (lanceur `hng-run.sh`), Wine / GE-Proton requis, recompilations
+de nnnns75 à placer dans les dossiers indiqués par le LISEZMOI du paquet.
+
+Aucun jeu n'est fourni : chacun utilise ses propres copies (format TeknoParrot accepté pour Taito).
+Le code généré à partir des jeux n'est jamais publié ici. Détails en français :
+[LISEZMOI.md](LISEZMOI.md) ; nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md).
 
 ## Crédits
 
 - **nnnns75** : cette version (lobby, serveur, jeu en ligne, classement, version Steam Deck et
-  Windows, nouveaux jeux, application).
+  Windows, nouveaux jeux, sections Neo-Geo et Hyper Neo-Geo 64, effets vidéo, application) et les
+  recompilations Hyper Neo-Geo 64.
 - **PabloVSouza** et les contributeurs de [typex2-recomp](https://github.com/PabloVSouza/typex2-recomp) :
   le recompilateur, le lecteur et le launcher d'origine.
+- **tmcleroy** et [neogecomp](https://github.com/tmcleroy/neogecomp) (GPL-3.0) : les recompilations
+  statiques Neo-Geo MVS utilisées par la section Neo-Geo.
+- Pochettes Neo-Geo : [libretro-thumbnails](https://github.com/libretro-thumbnails/SNK_-_Neo_Geo).
 
 ---
 
