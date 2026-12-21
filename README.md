@@ -92,30 +92,76 @@ Le détail de chaque version est dans le [CHANGELOG](CHANGELOG.md).
 **0.9.5** : Rastan Saga, The Rumble Fish 2, Samurai Spirits Sen, Battle Fantasia, Daemon Bride ;
 section **KONAMI** (Linux / Steam Deck, voir [`tools/konami/installer.sh`](tools/konami/installer.sh)).
 
-## Jeux Taito ajoutés par cette version
+## Jeux supportés (85)
 
-| Jeu | Support | Année | État |
+### Taito Type X / Type X2 (12)
+| Jeu | Carte | Année |
+|---|---|---|
+| The King of Fighters '98 Ultimate Match | Type X | 2008 |
+| BlazBlue: Calamity Trigger | Type X2 | 2008 |
+| BlazBlue: Continuum Shift | Type X2 | 2009 |
+| The King of Fighters XII | Type X2 | 2009 |
+| The King of Fighters XIII | Type X2 | 2010 |
+| The King of Fighters XIII Climax | Type X2 | 2012 |
+| Super Street Fighter IV Arcade Edition | Type X2 | 2010 |
+| The King of Fighters: Maximum Impact Regulation A | Type X2 | 2007 |
+| Samurai Shodown: Edge of Destiny | Type X2 | 2008 |
+| Gouketsuji Ichizoku Matsuri Senzo Kuyou | Type X2 | 2012 |
+| The King of Fighters 2002 Unlimited Match | Type X2 | 2011 |
+| The King of Fighters '98 Ultimate Match Final Edition | Type X2 | 2011 |
+
+### Taito NESiCAxLive (17)
+| Jeu | Année | État |
+|---|---|---|
+| Hyper Street Fighter II: The Anniversary Edition | 2014 | jouable, fin de combat lue pour le classement |
+| Street Fighter III 3rd Strike: Fight for the Future | 2014 | jouable, son corrigé |
+| Vampire Savior: The Lord of Vampire | 2014 | jouable |
+| Street Fighter Zero 3 | 2014 | jouable |
+| Rastan Saga | 2014 | jouable |
+| Ikaruga | 2013 | jouable |
+| Yatagarasu | 2013 | jouable |
+| Akai Katana Shin | 2012 | jouable |
+| En-Eins Perfektewelt | 2012 | jouable |
+| The Rumble Fish 2 | 2012 | jouable |
+| Aquapazza: Aquaplus Dream Match | 2011 | jouable |
+| Chaos Code | 2011 | jouable |
+| Chaos Breaker (version 2011) | 2011 | jouable, sans la musique MIDI |
+| Raiden III | 2011 | jouable |
+| Raiden IV | 2011 | jouable |
+| Battle Fantasia | 2011 | jouable |
+| Daemon Bride: Additional Gain | 2011 | jouable |
+
+### Autres cartes Taito / ALL.Net (2)
+| Jeu | Carte | Année | État |
 |---|---|---|---|
-| Hyper Street Fighter II: The Anniversary Edition | NESiCAxLive | 2014 | jouable, fin de combat lue pour le classement |
-| Street Fighter III 3rd Strike: Fight for the Future | NESiCAxLive | 2014 | jouable, son corrigé |
-| Vampire Savior: The Lord of Vampire | NESiCAxLive | 2014 | jouable |
-| Street Fighter Zero 3 | NESiCAxLive | 2014 | jouable |
-| Aquapazza: Aquaplus Dream Match | NESiCAxLive | 2011 | jouable |
-| Chaos Code | NESiCAxLive | 2011 | jouable |
-| Yatagarasu | NESiCAxLive | 2013 | jouable |
-| En-Eins Perfektewelt | NESiCAxLive | 2012 | jouable |
-| Chaos Breaker (version 2011) | NESiCAxLive | 2011 | jouable, sans la musique MIDI |
-| Ikaruga | NESiCAxLive | 2013 | jouable |
-| Raiden III | NESiCAxLive | 2011 | jouable |
-| Raiden IV | NESiCAxLive | 2011 | jouable |
-| Akai Katana Shin | NESiCAxLive | 2012 | jouable |
 | Senjin Aleste | ALL.Net P-ras Multi | 2019 | portage natif (Linux) lancé depuis l'application |
+| Battle Gear 4 Tuned | Type X+ (TeknoParrot) | 2006 | Linux / Steam Deck |
 
-Plus tous les jeux du projet d'origine (KOF XII, XIII, XIII Climax, '98 UM, '98 UM FE, 2002 UM,
-Maximum Impact Regulation A, SSF4 AE, BlazBlue CT / CS, Samurai Shodown EoD, Gouketsuji).
+### KONAMI (4, Linux / Steam Deck)
+| Jeu | Année | État |
+|---|---|---|
+| GTI Club: Supermini Festa! | 2008 | via Arcade Loader, sans TeknoParrot |
+| Silent Hill: The Arcade | 2007 | via Arcade Loader |
+| Otomedius | 2008 | natif |
+| Metal Gear Arcade | 2011 | ne fonctionne pas encore (clé de licence) |
 
-Plus tous les jeux du projet d'origine (KOF XII, XIII, XIII Climax, '98 UM, '98 UM FE, 2002 UM,
-Maximum Impact Regulation A, SSF4 AE, BlazBlue CT / CS, Samurai Shodown EoD, Gouketsuji).
+### Neo-Geo MVS (47, Linux / Steam Deck, via neogecomp)
+Art of Fighting 3, Andro Dunos, Blazing Star, Breakers, Breakers Revenge, Garou : Mark of the Wolves,
+Kizuna Encounter, Magical Drop III, Metal Slug, Metal Slug 2, 3, 4, 5, Metal Slug X, Neo Drift Out,
+Neo Turf Masters, Power Instinct Matrimelee, Pulstar, Rage of the Dragons, Samurai Shodown II,
+Samurai Shodown V Special, Sengoku 3, Shock Troopers, SNK vs. Capcom SVC Chaos, Street Hoop,
+Strikers 1945 Plus, Super Dodge Ball, Super Sidekicks, 2 et 3, The King of Fighters '94,
+'94 Team Edit Edition, '95, '96, '97, '98, '99, 2000, 2001, 2002, 2003, The Last Blade, The Last Blade 2,
+The Ultimate 11, Twinkle Star Sprites, Waku Waku 7, Windjammers.
+
+### Hyper Neo-Geo 64 (3, Linux / Steam Deck, sous Wine)
+| Jeu | Année |
+|---|---|
+| Samurai Shodown 64 | 1997 |
+| Fatal Fury: Wild Ambition | 1998 |
+| Samurai Shodown 64: Warriors Rage | 1998 |
+
+Les jeux en ligne (lobby) : tous, sauf KONAMI. Les ROM, images disque et fichiers de jeu ne sont jamais fournis.
 
 ## Installer
 
