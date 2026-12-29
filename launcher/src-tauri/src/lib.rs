@@ -491,6 +491,12 @@ fn play_replay(app: AppHandle, state: State<AppState>, id: String) -> Result<()>
     launch_desktop(app, &state, &config, entry, game, &env)
 }
 
+/// Whether the launcher runs inside gamescope, as in Steam's Game Mode.
+#[tauri::command]
+fn game_mode() -> bool {
+    std::env::var_os("GAMESCOPE_WAYLAND_DISPLAY").is_some() || std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d == "gamescope")
+}
+
 /// The public IPv4 address the home router reports (UPnP / NAT-PMP), and whether it is a shared
 /// (carrier-grade NAT) one, which other players cannot reach directly.
 #[tauri::command]
@@ -568,7 +574,14 @@ fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: Game
     if native.is_some() {
         native::prepare(&id, Path::new(&entry.path), &entry.settings)?;
     }
-    let (mut cmd, with) = if let Some(script) = native {
+    let mut cwd = PathBuf::from(&entry.path);
+    let (mut cmd, with) = if let Some(exe) = native.clone().filter(|p| p.file_name().is_some_and(|n| n == "or2.exe")) {
+        // OutRun 2 on Windows: the game itself, started from its data folder
+        cwd = cwd.join("test").join("disk0").join("Jennifer");
+        let mut cmd = Command::new(&exe);
+        cmd.arg("Jennifer_VGA");
+        (cmd, exe)
+    } else if let Some(script) = native {
         // a native port: its own start script (it execs the game, so stopping it stops the game)
         let mut cmd = Command::new("bash");
         cmd.arg(&script);
@@ -584,7 +597,7 @@ fn launch_desktop(app: AppHandle, state: &AppState, config: &Config, entry: Game
         (cmd, player)
     };
     cmd.envs(env)
-        .current_dir(&entry.path)
+        .current_dir(&cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -689,6 +702,7 @@ pub fn run() {
             launch,
             launch_match,
             public_ip,
+            game_mode,
             list_replays,
             replays_folder,
             delete_replay,

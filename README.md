@@ -28,6 +28,16 @@ jeu en ligne, la version Steam Deck / Windows, de nouveaux jeux et de nouvelles 
 | **Neo-Geo** | 47 jeux Neo-Geo MVS via [neogecomp](https://github.com/tmcleroy/neogecomp) (GPL-3.0) | netcode de neogecomp, via le lobby | Linux / Steam Deck |
 | **Hyper Neo-Geo 64** | Fatal Fury : Wild Ambition, Samurai Shodown 64, Samurai Shodown 64 : Warriors Rage (recompilations de nnnns75) | rollback intégré aux recompilations, via le lobby | Linux / Steam Deck (sous Wine) |
 | **KONAMI** | GTI Club, Silent Hill, Otomedius, Metal Gear Arcade, Battle Gear 4 | non | Linux / Steam Deck |
+| **Autres** : Sega Lindbergh | OutRun 2 SP SDX ([recomp](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp)) | salons de 2 à 4 joueurs | Linux (sous Wine), Windows |
+
+## Nouveautés de la 10.0.0
+
+**OutRun 2 SP SDX**, avec des **courses en ligne à 4**, chacun sur sa machine (page En ligne >
+« OutRun 2 à plusieurs »). Recompilation de
+[davidptrssvea](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp), intégrée avec l'accord des
+auteurs. Aucun fichier du jeu n'est fourni : le dossier `outrun2/` du paquet construit le jeu à partir de
+votre copie (version SDX 1.003). Voir [Installer](#installer). Pas encore essayé entre de vraies
+machines.
 
 ## Nouveautés de la 0.9.6 / 0.9.7
 
@@ -92,7 +102,7 @@ Le détail de chaque version est dans le [CHANGELOG](CHANGELOG.md).
 **0.9.5** : Rastan Saga, The Rumble Fish 2, Samurai Spirits Sen, Battle Fantasia, Daemon Bride ;
 section **KONAMI** (Linux / Steam Deck, voir [`tools/konami/installer.sh`](tools/konami/installer.sh)).
 
-## Jeux supportés (85)
+## Jeux supportés (86)
 
 ### Taito Type X / Type X2 (12)
 | Jeu | Carte | Année |
@@ -137,6 +147,11 @@ section **KONAMI** (Linux / Steam Deck, voir [`tools/konami/installer.sh`](tools
 | Senjin Aleste | ALL.Net P-ras Multi | 2019 | portage natif (Linux) lancé depuis l'application |
 | Battle Gear 4 Tuned | Type X+ (TeknoParrot) | 2006 | Linux / Steam Deck |
 
+### Sega Lindbergh (1)
+| Jeu | Carte | Année |
+|---|---|---|
+| OutRun 2 SP SDX | Sega Lindbergh | 2006 |
+
 ### KONAMI (4, Linux / Steam Deck)
 | Jeu | Année | État |
 |---|---|---|
@@ -179,6 +194,12 @@ Dans **[Releases](https://github.com/nnnns75/taito-x-x2-online-app/releases)** :
 ROM. **Hyper Neo-Geo 64** : `hng64/` (lanceur `hng-run.sh`), Wine / GE-Proton requis, recompilations
 de nnnns75 à placer dans les dossiers indiqués par le LISEZMOI du paquet.
 
+**OutRun 2 SP SDX** (dossier `outrun2/` des paquets, à garder hors du dossier de votre copie du jeu) :
+- Linux / Steam Deck : installer GE-Proton, puis `./installer.sh <dossier de votre copie>` (télécharge
+  environ 120 Mo d'outils, compile quelques minutes), et ajouter `outrun2/Local` à la bibliothèque.
+- Windows : lancer `Build.cmd`, puis `Start.exe` (guide du recomp), et ajouter `outrun2\Local` à la bibliothèque.
+- En ligne, chaque joueur a la 10.0.0 et son propre jeu construit.
+
 Aucun jeu n'est fourni : chacun utilise ses propres copies (format TeknoParrot accepté pour Taito).
 Le code généré à partir des jeux n'est jamais publié ici. Détails en français :
 [LISEZMOI.md](LISEZMOI.md) ; nouveautés de chaque version : [CHANGELOG.md](CHANGELOG.md).
@@ -190,6 +211,8 @@ Le code généré à partir des jeux n'est jamais publié ici. Détails en fran�
   recompilations Hyper Neo-Geo 64.
 - **PabloVSouza** et les contributeurs de [typex2-recomp](https://github.com/PabloVSouza/typex2-recomp) :
   le recompilateur, le lecteur et le launcher d'origine.
+- **davidptrssvea** et [OutRun-2-SP-SDX-Recomp](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp) (fondé sur
+  lindberghrecomp et lindbergh-recomp-ports) : la recompilation d'OutRun 2 SP SDX.
 - **tmcleroy** et [neogecomp](https://github.com/tmcleroy/neogecomp) (GPL-3.0) : les recompilations
   statiques Neo-Geo MVS utilisées par la section Neo-Geo.
 - Pochettes Neo-Geo : [libretro-thumbnails](https://github.com/libretro-thumbnails/SNK_-_Neo_Geo).

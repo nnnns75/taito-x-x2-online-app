@@ -1,3 +1,4 @@
+import { comfortOn } from "@/lib/comfort";
 import { useEffect } from "react";
 import { moveFocus, padNav, type Dir } from "@/lib";
 import { useUi } from "@/stores";
@@ -93,7 +94,18 @@ export function useControllerNav() {
       if (inMenu) focusPage(null);
     };
 
+    // React only sees a value set through the element's own setter; the keyup lets the slider save once it has rendered
+    const stepSlider = (el: HTMLInputElement, by: number) => {
+      const next = Math.min(Number(el.max || 100), Math.max(Number(el.min || 0), Number(el.value) + by * Number(el.step || 1)));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, String(next));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      setTimeout(() => el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true })), 50);
+    };
+
     const move = (dir: Dir) => {
+      // left and right set a focused slider instead of leaving it
+      const slider = document.activeElement;
+      if (slider instanceof HTMLInputElement && slider.type === "range" && (dir === "left" || dir === "right")) return stepSlider(slider, dir === "right" ? 1 : -1);
       const peek = useUi.getState().menuPeek;
       if (peek && dir === "right" && document.activeElement?.closest("aside")) return void closeMenu(true);
       const next = moveFocus(dir, !started);
@@ -198,6 +210,12 @@ export function useControllerNav() {
         if (p.buttons[5]?.pressed) on.add("rb");
       }
       for (const c of [...held.keys()]) if (!on.has(c)) held.delete(c);
+      // comfort mode: the right stick scrolls the page, faster the further it is pushed
+      const push = comfortOn() ? (pads.find((p) => p && Math.abs(p.axes[3] ?? 0) > 0.2)?.axes[3] ?? 0) : 0;
+      if (push) {
+        const area = document.querySelector("[role=dialog] .overflow-y-auto") ?? document.querySelector(".overflow-auto") ?? document.querySelector("main");
+        area?.scrollBy({ top: push * Math.abs(push) * 28, behavior: "instant" });
+      }
       for (const c of on) {
         const next = held.get(c);
         if (next !== undefined && (c === "a" || c === "b" || c === "x" || c === "y" || c === "lb" || c === "rb" || now < next)) continue;

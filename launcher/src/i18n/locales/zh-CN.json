@@ -156,7 +156,35 @@
     "packText": "{{size}} · {{when}}安装",
     "hereDevice": "此设备",
     "developer": "开发：{{name}}",
-    "released": "发售：{{date}}"
+    "released": "发售：{{date}}",
+    "video": {
+      "title": "画面效果（CRT）",
+      "text": "下次启动时应用到游戏画面。",
+      "preset": "预设",
+      "curve": "曲面屏幕",
+      "scan": "扫描线",
+      "mask": "荫罩",
+      "vignette": "暗角",
+      "bloom": "光晕",
+      "sharp": "像素锐度",
+      "bright": "亮度",
+      "saturation": "饱和度",
+      "side": "模糊边框（宽屏）",
+      "aspect": "画面比例",
+      "aspectOriginal": "游戏原始",
+      "aspectStretch": "拉伸（全屏）",
+      "scaling": "缩放方式",
+      "scalingFit": "适应窗口",
+      "scalingInteger": "整数倍",
+      "presets": {
+        "none": "无",
+        "light": "轻度 CRT",
+        "arcade": "街机 CRT",
+        "tv": "老式电视",
+        "pixels": "清晰像素",
+        "custom": "自定义"
+      }
+    }
   },
   "controls": {
     "title": "按键设置",
@@ -317,7 +345,14 @@
     "skinNight": "夜晚的街机厅",
     "layout": "菜单布局",
     "layoutClassic": "经典（侧边栏）",
-    "layoutSf6": "格斗游戏风格横向菜单（测试版）"
+    "layoutSf6": "格斗游戏风格横向菜单（测试版）",
+    "comfort": "舒适模式",
+    "comfortText": "加粗滚动条、放大界面、右摇杆滚动、拖动页面。自动：在游戏模式下启用。",
+    "comfortModes": {
+      "auto": "自动",
+      "on": "开启",
+      "off": "关闭"
+    }
   },
   "updates": {
     "title": "更新",
@@ -493,5 +528,22 @@
     "details": "详情",
     "back": "返回",
     "tabs": "标签页"
+  },
+  "outrun": {
+    "title": "OutRun 2 联机",
+    "text": "2 至 4 人比赛，每人使用自己的设备。所有人准备好后由房主开始。",
+    "create": "创建房间",
+    "join": "加入",
+    "leave": "离开",
+    "imReady": "我准备好了",
+    "notReady": "取消准备",
+    "ready": "已准备",
+    "waiting": "等待中",
+    "start": "开始比赛",
+    "racing": "比赛中",
+    "host": "房主",
+    "noRooms": "没有开放的房间。",
+    "delay": "缓冲帧数",
+    "delayHint": "比赛变慢时请调高。"
   }
 }

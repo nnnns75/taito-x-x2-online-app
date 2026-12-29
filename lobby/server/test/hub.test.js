@@ -220,3 +220,58 @@ test('avatar et profil', () => {
   a.say({ type: 'set_avatar', data: 'data:image/gif;base64,R0lG' });
   assert.equal(a.last('error').message, 'Image invalide (PNG, WebP ou JPEG)');
 });
+
+
+// ---- salons : un réglage par jeu
+const four = (client, games = ['outrun2sdx']) => ['Nico', 'Ryuji', 'Kazuma', 'Goro'].map((n) => client(n, { games }));
+const openRoom = (players, game) => {
+  const [host, ...guests] = players;
+  host.say({ type: 'room_create', game });
+  const room = host.last('room_joined').room;
+  for (const g of guests) { g.say({ type: 'room_join', room }); g.say({ type: 'room_ready' }); }
+  return room;
+};
+
+test("salon outrun à 4 : room_go donne les places 0 à 3, les invités ne reçoivent que l'adresse de l'hôte", () => {
+  const { client } = setup();
+  const p = four(client);
+  openRoom(p, 'outrun2sdx');
+  p[0].say({ type: 'room_start' });
+  const go = p.map((c) => c.last('room_go'));
+  assert.deepEqual(go.map((g) => g.slot), [0, 1, 2, 3]);
+  assert.deepEqual(go.map((g) => g.players), [4, 4, 4, 4]);
+  assert.deepEqual(go.map((g) => g.mode), ['race', 'race', 'race', 'race']);
+  assert.deepEqual(go[0].peers, ['100.64.0.2', '100.64.0.3', '100.64.0.4']);
+  for (const g of go.slice(1)) assert.deepEqual(g.peers, ['100.64.0.1']);
+  assert.equal(new Set(go.map((g) => g.match)).size, 1);
+});
+
+test('salon outrun : un 5e joueur est refusé', () => {
+  const { client } = setup();
+  const p = four(client);
+  const room = openRoom(p, 'outrun2sdx');
+  const fifth = client('Daigo', { games: ['outrun2sdx'] });
+  fifth.say({ type: 'room_join', room });
+  assert.equal(fifth.last('error').message, 'Salon complet (4 joueurs)');
+});
+
+test('salon paprium : toujours 3 joueurs au plus, mode coop par défaut', () => {
+  const { client } = setup();
+  const p = four(client, ['paprium']);
+  const room = openRoom(p.slice(0, 3), 'paprium');
+  p[3].say({ type: 'room_join', room });
+  assert.equal(p[3].last('error').message, 'Salon complet (3 joueurs)');
+  assert.equal(p[0].last('rooms').rooms[0].mode, 'coop');
+});
+
+test('chacun ne voit que les salons de ses jeux', () => {
+  const { client } = setup();
+  const paprium = client('Nico', { games: ['paprium'] });
+  const outrun = client('Ryuji', { games: ['outrun2sdx'] });
+  paprium.say({ type: 'room_create', game: 'paprium' });
+  outrun.say({ type: 'room_create', game: 'outrun2sdx' });
+  assert.deepEqual(paprium.last('rooms').rooms.map((r) => r.game), ['paprium']);
+  assert.deepEqual(outrun.last('rooms').rooms.map((r) => r.game), ['outrun2sdx']);
+  paprium.say({ type: 'rooms' });
+  assert.deepEqual(paprium.last('rooms').rooms.map((r) => r.game), ['paprium']);
+});

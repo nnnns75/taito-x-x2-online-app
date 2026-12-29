@@ -157,7 +157,35 @@
     "packText": "{{size}} · installiert {{when}}",
     "hereDevice": "Dieses Gerät",
     "developer": "Entwickler: {{name}}",
-    "released": "Erschienen: {{date}}"
+    "released": "Erschienen: {{date}}",
+    "video": {
+      "title": "Videoeffekte (CRT)",
+      "text": "Wird beim nächsten Start auf das Spielbild angewendet.",
+      "preset": "Voreinstellung",
+      "curve": "Gewölbter Bildschirm",
+      "scan": "Scanlines",
+      "mask": "Lochmaske",
+      "vignette": "Vignette",
+      "bloom": "Leuchten",
+      "sharp": "Pixelschärfe",
+      "bright": "Helligkeit",
+      "saturation": "Sättigung",
+      "side": "Unscharfe Ränder (Breitbild)",
+      "aspect": "Bildformat",
+      "aspectOriginal": "Wie im Spiel",
+      "aspectStretch": "Gestreckt (Vollbild)",
+      "scaling": "Skalierung",
+      "scalingFit": "An Fenster anpassen",
+      "scalingInteger": "Ganze Pixel",
+      "presets": {
+        "none": "Keine",
+        "light": "Leichte Röhre",
+        "arcade": "Arcade-Röhre",
+        "tv": "Alter Fernseher",
+        "pixels": "Scharfe Pixel",
+        "custom": "Benutzerdefiniert"
+      }
+    }
   },
   "controls": {
     "title": "Steuerung",
@@ -319,7 +347,14 @@
     "skinNight": "Spielhalle bei Nacht",
     "layout": "Menülayout",
     "layoutClassic": "Klassisch (Seitenleiste)",
-    "layoutSf6": "Horizontal im Kampfspiel-Stil (Beta)"
+    "layoutSf6": "Horizontal im Kampfspiel-Stil (Beta)",
+    "comfort": "Komfortmodus",
+    "comfortText": "Breite Bildlaufleiste, größere Oberfläche, rechter Stick scrollt, Seite ziehen. Automatisch: im Spielmodus aktiv.",
+    "comfortModes": {
+      "auto": "Automatisch",
+      "on": "Ein",
+      "off": "Aus"
+    }
   },
   "updates": {
     "title": "Updates",
@@ -495,5 +530,22 @@
     "details": "Details",
     "back": "Zurück",
     "tabs": "Tabs"
+  },
+  "outrun": {
+    "title": "OutRun 2 Mehrspieler",
+    "text": "Rennen für 2 bis 4 Spieler, jeder am eigenen Gerät. Der Gastgeber startet, wenn alle bereit sind.",
+    "create": "Raum erstellen",
+    "join": "Beitreten",
+    "leave": "Verlassen",
+    "imReady": "Ich bin bereit",
+    "notReady": "Nicht bereit",
+    "ready": "Bereit",
+    "waiting": "Wartet",
+    "start": "Rennen starten",
+    "racing": "im Rennen",
+    "host": "Gastgeber",
+    "noRooms": "Kein offener Raum.",
+    "delay": "Frames Vorlauf",
+    "delayHint": "Erhöhen, wenn das Rennen langsamer wird."
   }
 }

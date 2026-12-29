@@ -98,6 +98,7 @@ pub const GAMES: &[Game] = &[
     Game { id: "otomedius", title: "Otomedius", board: "Konami PC (TeknoParrot)", year: 2008, publisher: "Konami", size: 0, entry: 0, layouts: PLAIN, script: Some("otomedius-deck.sh") },
     Game { id: "mga", title: "Metal Gear Arcade", board: "Konami PC (TeknoParrot)", year: 2011, publisher: "Konami", size: 0, entry: 0, layouts: PLAIN, script: Some("mga-deck.sh") },
     // Neo-Geo MVS: native static recompilations (tmcleroy/neogecomp), local play only (online goes through our lobby)
+    Game { id: "outrun2sdx", title: "OutRun 2 SP SDX", board: "Sega Lindbergh", year: 2006, publisher: "SEGA", size: 0, entry: 0, layouts: PLAIN, script: Some("outrun2.sh") },
     Game { id: "neo-androdun", title: "Andro Dunos", board: "Neo-Geo MVS (neogecomp)", year: 0, publisher: "SNK", size: 0, entry: 0, layouts: PLAIN, script: Some("androdun-neo.sh") },
     Game { id: "neo-aof3", title: "Art of Fighting 3", board: "Neo-Geo MVS (neogecomp)", year: 0, publisher: "SNK", size: 0, entry: 0, layouts: PLAIN, script: Some("aof3-neo.sh") },
     Game { id: "neo-blazstar", title: "Blazing Star", board: "Neo-Geo MVS (neogecomp)", year: 0, publisher: "SNK", size: 0, entry: 0, layouts: PLAIN, script: Some("blazstar-neo.sh") },
@@ -201,12 +202,23 @@ pub fn find_exe(dir: &Path, name: &str) -> Option<PathBuf> {
     std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(name)))
 }
 
+/// OutRun 2 built on Windows by its kit (the kit's `Local` folder): no start script, the game itself.
+pub fn outrun_kit(dir: &Path) -> Option<PathBuf> {
+    let exe = dir.join("win64").join("or2.exe");
+    (exe.is_file() && dir.join("test/disk0/Jennifer/Jennifer_VGA").is_file()).then_some(exe)
+}
+
 /// The supported game in `dir` and its executable.
 pub fn identify(dir: &Path) -> Result<(&'static Game, PathBuf), String> {
     // a native port: its start script (the "executable" here)
     for game in GAMES {
         if let Some(script) = game.script.map(|s| dir.join(s)).filter(|s| s.is_file()) {
             return Ok((game, script));
+        }
+    }
+    if cfg!(windows) {
+        if let (Some(exe), Some(game)) = (outrun_kit(dir), by_id("outrun2sdx")) {
+            return Ok((game, exe));
         }
     }
     let mut seen = false;
@@ -291,6 +303,18 @@ pub fn scan(root: &Path) -> Vec<(Detected, PathBuf)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outrun_built_by_the_windows_kit_is_found_by_its_layout() {
+        let dir = std::env::temp_dir().join(format!("x2-outrun-kit-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("win64")).unwrap();
+        std::fs::write(dir.join("win64/or2.exe"), b"MZ").unwrap();
+        assert_eq!(outrun_kit(&dir), None, "without the game files");
+        std::fs::create_dir_all(dir.join("test/disk0/Jennifer")).unwrap();
+        std::fs::write(dir.join("test/disk0/Jennifer/Jennifer_VGA"), b"x").unwrap();
+        assert_eq!(outrun_kit(&dir), Some(dir.join("win64").join("or2.exe")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A minimal PE header with the given image base, entry RVA and image size.
     fn pe(base: u32, entry: u32, size: u32) -> Vec<u8> {

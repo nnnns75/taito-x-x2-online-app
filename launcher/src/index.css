@@ -471,3 +471,25 @@
   font-style: normal;
   color: var(--primary);
 }
+
+/* Comfort mode (lib/comfort.ts): after the skins, so it wins over their scrollbars */
+html[data-comfort] {
+  font-size: 115%;
+}
+html[data-comfort] ::-webkit-scrollbar {
+  width: 24px;
+  height: 24px;
+}
+html[data-comfort] ::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+html[data-comfort] ::-webkit-scrollbar-thumb {
+  min-height: 72px;
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background-color: var(--primary);
+  background-clip: padding-box;
+}
+html[data-comfort] input[type="range"] {
+  height: 2rem;
+}

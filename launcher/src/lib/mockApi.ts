@@ -74,6 +74,7 @@ export async function mockInvoke(cmd: string, args?: Record<string, unknown>): P
   if (cmd === "load_state") return structuredClone(state);
   if (cmd === "game_meta") return null;
   if (cmd === "public_ip") return null;
+  if (cmd === "game_mode") return false;
   if (cmd === "list_replays")
     return replays;
   if (cmd === "replays_folder") return "~/Library/Application Support/io.github.typex2-recomp.launcher/replays";

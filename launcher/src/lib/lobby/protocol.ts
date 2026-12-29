@@ -28,7 +28,22 @@ export interface MatchMsg {
   opponent: { pseudo: string; rank: number; pts: number; avatarHash: string | null };
 }
 
+/** A game room (OutRun 2, 2 to 4 players). */
+export interface RoomView { id: string; game: string; host: string; mode: string; delay: number; playing: boolean; members: { pseudo: string; slot: number; ready: boolean; ping?: number | null }[] }
+export interface RoomGoMsg { type: "room_go"; room: string; game: string; match: number; slot: number; players: number; mode: string; delay: number; names: string[]; peers: string[] }
+export type RoomClientMsg =
+  | { type: "room_create"; game: string }
+  | { type: "room_join"; room: string }
+  | { type: "room_leave" | "room_start" | "room_end" | "rooms" }
+  | { type: "room_ready"; ready: boolean }
+  | { type: "room_set"; delay: number };
 export type ServerMsg =
+  | { type: "rooms"; rooms: RoomView[] }
+  | { type: "room_joined"; room: string }
+  | { type: "room_closed"; room: string; reason: string }
+  | { type: "room_over"; room: string; match: number }
+  | { type: "room_invite"; from: string; room: string; game: string; expires: number }
+  | RoomGoMsg
   | { type: "error"; message: string }
   | { type: "welcome"; pseudo: string; token: string; profile: Profile }
   | { type: "players"; players: Player[] }
@@ -46,6 +61,7 @@ export type ServerMsg =
   | { type: "pong"; t: number };
 
 export type ClientMsg =
+  | RoomClientMsg
   | { type: "register" | "login"; pseudo: string; password: string }
   | { type: "resume"; token: string }
   | { type: "logout" }

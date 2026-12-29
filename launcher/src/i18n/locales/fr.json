@@ -158,7 +158,35 @@
     "packText": "{{size}} · installé {{when}}",
     "hereDevice": "Cet appareil",
     "developer": "Développeur : {{name}}",
-    "released": "Sortie : {{date}}"
+    "released": "Sortie : {{date}}",
+    "video": {
+      "title": "Effets vidéo (CRT)",
+      "text": "Appliqués à l'image du jeu au prochain lancement.",
+      "preset": "Préréglage",
+      "curve": "Écran bombé",
+      "scan": "Lignes de balayage",
+      "mask": "Masque de phosphore",
+      "vignette": "Vignette",
+      "bloom": "Halo lumineux",
+      "sharp": "Netteté des pixels",
+      "bright": "Luminosité",
+      "saturation": "Saturation",
+      "side": "Bords flous (écran large)",
+      "aspect": "Format de l'image",
+      "aspectOriginal": "Original du jeu",
+      "aspectStretch": "Étiré (plein écran)",
+      "scaling": "Mise à l'échelle",
+      "scalingFit": "Ajustée à la fenêtre",
+      "scalingInteger": "Pixels entiers",
+      "presets": {
+        "none": "Aucun",
+        "light": "CRT léger",
+        "arcade": "CRT arcade",
+        "tv": "Vieux téléviseur",
+        "pixels": "Pixels nets",
+        "custom": "Personnalisé"
+      }
+    }
   },
   "controls": {
     "title": "Commandes",
@@ -321,7 +349,14 @@
     "skinNight": "Arcade de nuit",
     "layout": "Disposition du menu",
     "layoutClassic": "Classique (barre à gauche)",
-    "layoutSf6": "Horizontale façon jeu de combat (bêta)"
+    "layoutSf6": "Horizontale façon jeu de combat (bêta)",
+    "comfort": "Mode confort",
+    "comfortText": "Barre de défilement épaisse, interface agrandie, stick droit pour défiler, page que l'on fait glisser. Automatique : actif en mode Jeu.",
+    "comfortModes": {
+      "auto": "Automatique",
+      "on": "Activé",
+      "off": "Désactivé"
+    }
   },
   "updates": {
     "title": "Mises à jour",
@@ -497,5 +532,22 @@
     "details": "Fiche",
     "back": "Retour",
     "tabs": "Onglets"
+  },
+  "outrun": {
+    "title": "OutRun 2 à plusieurs",
+    "text": "Courses de 2 à 4 joueurs, chacun sur sa machine. L'hôte lance quand tout le monde est prêt.",
+    "create": "Créer un salon",
+    "join": "Rejoindre",
+    "leave": "Quitter",
+    "imReady": "Je suis prêt",
+    "notReady": "Pas prêt",
+    "ready": "Prêt",
+    "waiting": "En attente",
+    "start": "Lancer la course",
+    "racing": "en course",
+    "host": "hôte",
+    "noRooms": "Aucun salon ouvert.",
+    "delay": "Images d'avance",
+    "delayHint": "Plus haut si la course ralentit."
   }
 }

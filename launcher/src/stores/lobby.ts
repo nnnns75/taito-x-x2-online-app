@@ -6,7 +6,8 @@ import { queryClient } from "@/lib/queryClient";
 import type { AppStateData } from "@/lib/types";
 import { AUTO_RESULT_GAMES, declareHint } from "@/lib/lobby/declareHint";
 import { parseMatchLine } from "@/lib/lobby/matchLine";
-import type { ClientMsg, MatchMsg, Player, Profile, RoundResult, ServerMsg } from "@/lib/lobby/protocol";
+import type { ClientMsg, MatchMsg, Player, Profile, RoomClientMsg, RoomGoMsg, RoomView, RoundResult, ServerMsg } from "@/lib/lobby/protocol";
+import { roomEnv, roomPeer } from "@/lib/lobby/roomEnv";
 
 /** The online lobby (the server on the NAS, reached through x2-tailnet on 127.0.0.1:8765).
  *  localStorage "x2lobby-url": another server (tests); "x2lobby-test": "peer,port" for a match
@@ -37,6 +38,11 @@ interface Lobby {
   toasts: Toast[];
   challenges: Challenge[];
   match: MatchMsg | null;
+  /** the game rooms open on the lobby, the one this player is in, and what went wrong there */
+  rooms: RoomView[];
+  room: string | null;
+  roomError: string;
+  roomSend: (m: RoomClientMsg) => void;
   /** the host whose match this computer is watching (spectator), until the game closes */
   watching: string | null;
   /** broadcast the games played alone: others can watch them from the lobby (localStorage "x2lobby-cast") */
@@ -78,6 +84,9 @@ let stopped = false; // kicked or logged out: no automatic reconnection
 let started = false;
 let toastSeq = 0;
 let tailnetIp = "";
+/** a room match is running; its last network message (why it ended) */
+let roomPlaying = false;
+let netLine = "";
 let heartbeat: ReturnType<typeof setInterval> | null = null;
 let lastHeard = 0;
 let pongs = false; // the server answers pings (an older server does not)
@@ -127,6 +136,18 @@ export const useLobby = create<Lobby>((set, get) => {
     }
   }
 
+  async function launchRoom(m: RoomGoMsg) {
+    netLine = "";
+    try {
+      await api.tailnetPeer(roomPeer(m));
+      await api.launchMatch(m.game, roomEnv(m));
+      roomPlaying = true;
+    } catch (e) {
+      set({ roomError: String(e) });
+      send({ type: "room_end" });
+    }
+  }
+
   function onMessage(m: ServerMsg) {
     lastHeard = Date.now();
     switch (m.type) {
@@ -143,6 +164,7 @@ export const useLobby = create<Lobby>((set, get) => {
         if (get().casting) send({ type: "cast_start", game: get().casting! });
         return;
       case "error":
+        if (get().me) set({ roomError: m.message });
         if (!get().me && /Session/.test(m.message)) localStorage.removeItem(TOKEN);
         set({ error: m.message });
         return;
@@ -193,6 +215,19 @@ export const useLobby = create<Lobby>((set, get) => {
           const me = get().me;
           if (me) send({ type: "profile", pseudo: me.pseudo });
         } else toast({ kind: "info", text: "roundDisputed" });
+        return;
+      case "rooms":
+        set({ rooms: m.rooms });
+        return;
+      case "room_joined":
+        set({ room: m.room, roomError: "" });
+        return;
+      case "room_closed":
+        set({ room: null, roomError: m.reason });
+        return;
+      case "room_go":
+        set({ roomError: "" });
+        void launchRoom(m);
         return;
       case "kicked":
         stopped = true;
@@ -285,6 +320,14 @@ export const useLobby = create<Lobby>((set, get) => {
     toasts: [],
     challenges: [],
     match: null,
+    rooms: [],
+    room: null,
+    roomError: "",
+    roomSend: (m) => {
+      if (m.type === "room_leave") set({ room: null });
+      set({ roomError: "" });
+      send(m);
+    },
     watching: null,
     cast: localStorage.getItem("x2lobby-cast") === "1",
     casting: null,
@@ -386,11 +429,18 @@ export const useLobby = create<Lobby>((set, get) => {
     },
     dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
     onGameLine: (line) => {
+      if (roomPlaying && line.startsWith("[net] ")) netLine = line.slice(6);
       const r = parseMatchLine(line);
       const m = get().match;
       if (r && m && r.match === m.match) send({ type: "result", match: r.match, round: r.round, won: r.won });
     },
     onGameState: (running) => {
+      if (!running && roomPlaying) {
+        roomPlaying = false;
+        if (netLine.includes("(joueur") || netLine.includes("liaison") || netLine.includes("versions")) set({ roomError: netLine });
+        send({ type: "room_end" });
+        void api.tailnetPeer("").catch(() => {});
+      }
       if (!running && get().casting) {
         set({ casting: null });
         send({ type: "cast_end" });

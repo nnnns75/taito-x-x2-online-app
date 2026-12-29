@@ -156,7 +156,35 @@
     "packText": "{{size}} · {{when}} 설치",
     "hereDevice": "이 기기",
     "developer": "개발: {{name}}",
-    "released": "출시: {{date}}"
+    "released": "출시: {{date}}",
+    "video": {
+      "title": "화면 효과 (CRT)",
+      "text": "다음 실행 때 게임 화면에 적용됩니다.",
+      "preset": "프리셋",
+      "curve": "곡면 화면",
+      "scan": "스캔라인",
+      "mask": "형광체 마스크",
+      "vignette": "비네트",
+      "bloom": "빛 번짐",
+      "sharp": "픽셀 선명도",
+      "bright": "밝기",
+      "saturation": "채도",
+      "side": "흐린 테두리 (와이드 화면)",
+      "aspect": "화면 비율",
+      "aspectOriginal": "게임 원본",
+      "aspectStretch": "늘리기 (전체 화면)",
+      "scaling": "확대 방식",
+      "scalingFit": "창에 맞춤",
+      "scalingInteger": "정수 배율",
+      "presets": {
+        "none": "없음",
+        "light": "약한 CRT",
+        "arcade": "아케이드 CRT",
+        "tv": "옛날 TV",
+        "pixels": "선명한 픽셀",
+        "custom": "사용자 지정"
+      }
+    }
   },
   "controls": {
     "title": "조작",
@@ -317,7 +345,14 @@
     "skinNight": "밤의 오락실",
     "layout": "메뉴 레이아웃",
     "layoutClassic": "클래식 (사이드바)",
-    "layoutSf6": "격투 게임 스타일 가로형 (베타)"
+    "layoutSf6": "격투 게임 스타일 가로형 (베타)",
+    "comfort": "편안 모드",
+    "comfortText": "두꺼운 스크롤바, 더 큰 화면 구성, 오른쪽 스틱으로 스크롤, 페이지 끌기. 자동: 게임 모드에서 켜짐.",
+    "comfortModes": {
+      "auto": "자동",
+      "on": "켜기",
+      "off": "끄기"
+    }
   },
   "updates": {
     "title": "업데이트",
@@ -493,5 +528,22 @@
     "details": "상세",
     "back": "뒤로",
     "tabs": "탭"
+  },
+  "outrun": {
+    "title": "OutRun 2 멀티플레이",
+    "text": "2~4명이 각자의 기기에서 달립니다. 모두 준비되면 방장이 시작합니다.",
+    "create": "방 만들기",
+    "join": "참가",
+    "leave": "나가기",
+    "imReady": "준비 완료",
+    "notReady": "준비 취소",
+    "ready": "준비됨",
+    "waiting": "대기 중",
+    "start": "레이스 시작",
+    "racing": "레이스 중",
+    "host": "방장",
+    "noRooms": "열린 방이 없습니다.",
+    "delay": "지연 프레임",
+    "delayHint": "레이스가 느려지면 값을 올리세요."
   }
 }

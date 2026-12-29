@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader, Row, Section } from "@/components/common";
 import { useAppState } from "@/hooks";
 import { LanguageRow } from "@/pages/about/LanguageRow";
+import { ComfortRow } from "@/pages/about/ComfortRow";
 import { LayoutRow } from "@/pages/about/LayoutRow";
 import { SkinRow } from "@/pages/about/SkinRow";
 import { UpdatesSection } from "@/pages/about/UpdatesSection";
@@ -18,6 +19,7 @@ export function AboutPage() {
         <LanguageRow language={data.language} />
         <SkinRow />
         <LayoutRow />
+        <ComfortRow />
       </Section>
       <UpdatesSection version={data.version} automatic={data.check_updates} />
       <Section title={t("about.noFiles")}>

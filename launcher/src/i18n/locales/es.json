@@ -158,7 +158,35 @@
     "packText": "{{size}} · instalado {{when}}",
     "hereDevice": "Este dispositivo",
     "developer": "Desarrollador: {{name}}",
-    "released": "Lanzamiento: {{date}}"
+    "released": "Lanzamiento: {{date}}",
+    "video": {
+      "title": "Efectos de vídeo (CRT)",
+      "text": "Se aplican a la imagen del juego en el próximo inicio.",
+      "preset": "Preajuste",
+      "curve": "Pantalla curva",
+      "scan": "Líneas de barrido",
+      "mask": "Máscara de fósforo",
+      "vignette": "Viñeta",
+      "bloom": "Halo",
+      "sharp": "Nitidez de píxeles",
+      "bright": "Brillo",
+      "saturation": "Saturación",
+      "side": "Bordes difuminados (pantalla ancha)",
+      "aspect": "Formato de imagen",
+      "aspectOriginal": "El del juego",
+      "aspectStretch": "Estirado (pantalla completa)",
+      "scaling": "Escalado",
+      "scalingFit": "Ajustar a la ventana",
+      "scalingInteger": "Píxeles enteros",
+      "presets": {
+        "none": "Ninguno",
+        "light": "CRT suave",
+        "arcade": "CRT recreativo",
+        "tv": "Televisor antiguo",
+        "pixels": "Píxeles nítidos",
+        "custom": "Personalizado"
+      }
+    }
   },
   "controls": {
     "title": "Controles",
@@ -321,7 +349,14 @@
     "skinNight": "Salón de noche",
     "layout": "Disposición del menú",
     "layoutClassic": "Clásica (barra lateral)",
-    "layoutSf6": "Horizontal estilo juego de lucha (beta)"
+    "layoutSf6": "Horizontal estilo juego de lucha (beta)",
+    "comfort": "Modo cómodo",
+    "comfortText": "Barra de desplazamiento gruesa, interfaz más grande, el stick derecho desplaza, arrastra la página. Automático: activo en el modo Juego.",
+    "comfortModes": {
+      "auto": "Automático",
+      "on": "Activado",
+      "off": "Desactivado"
+    }
   },
   "updates": {
     "title": "Actualizaciones",
@@ -497,5 +532,22 @@
     "details": "Ficha",
     "back": "Atrás",
     "tabs": "Pestañas"
+  },
+  "outrun": {
+    "title": "OutRun 2 multijugador",
+    "text": "Carreras de 2 a 4 jugadores, cada uno en su equipo. El anfitrión empieza cuando todos están listos.",
+    "create": "Crear sala",
+    "join": "Unirse",
+    "leave": "Salir",
+    "imReady": "Estoy listo",
+    "notReady": "No listo",
+    "ready": "Listo",
+    "waiting": "Esperando",
+    "start": "Empezar carrera",
+    "racing": "en carrera",
+    "host": "anfitrión",
+    "noRooms": "No hay salas abiertas.",
+    "delay": "Fotogramas de margen",
+    "delayHint": "Súbelo si la carrera se ralentiza."
   }
 }

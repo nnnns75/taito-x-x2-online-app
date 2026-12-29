@@ -37,7 +37,7 @@ func RelayUDP(local, remote net.PacketConn, peer func() net.Addr, game *net.UDPA
 			}
 			if p := peer(); p != nil && from.String() == p.String() {
 				local.WriteTo(buf[:n], game)
-			} else if isSpectatorPacket(buf[:n]) {
+			} else if isSpectatorPacket(buf[:n]) || isOutRunPacket(buf[:n]) {
 				specs.forward(from, buf[:n])
 			}
 		}
@@ -78,6 +78,12 @@ const (
 
 func isSpectatorPacket(b []byte) bool {
 	return len(b) >= 8 && b[0] == 'X' && b[1] == '2' && b[2] == 'N' && b[3] == 'P' && b[5] == 3
+}
+
+// Invités d'une course OutRun 2 (or2net.c, en-tête « OR2N ») : l'hôte en a jusqu'à trois, et les reçoit
+// comme des spectateurs, chacun par sa propre socket locale.
+func isOutRunPacket(b []byte) bool {
+	return len(b) >= 4 && string(b[:4]) == "OR2N"
 }
 
 type spectator struct {

@@ -4,7 +4,7 @@ import type { GameEntry } from "@/lib/types";
 const SHMUPS = new Set(["ikaruga", "akaikatana", "raiden3", "raiden4", "senjinaleste"]);
 
 /** recognised games that are neither: listed under "other" */
-const OTHERS = new Set(["rastansaga"]);
+const OTHERS = new Set(["rastansaga", "outrun2sdx"]);
 
 /** arcade games of the KONAMI folder, run by TeknoParrot: their own section */
 const KONAMI = new Set(["gticlub3", "silenthill", "otomedius", "mga", "bg4tuned"]);

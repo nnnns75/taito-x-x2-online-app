@@ -156,7 +156,35 @@
     "packText": "{{size}} · {{when}} にインストール",
     "hereDevice": "この端末",
     "developer": "開発: {{name}}",
-    "released": "発売: {{date}}"
+    "released": "発売: {{date}}",
+    "video": {
+      "title": "映像効果（ブラウン管）",
+      "text": "次回の起動時にゲーム画面へ適用されます。",
+      "preset": "プリセット",
+      "curve": "湾曲画面",
+      "scan": "走査線",
+      "mask": "蛍光体マスク",
+      "vignette": "周辺減光",
+      "bloom": "にじみ光",
+      "sharp": "ドットの鮮明さ",
+      "bright": "明るさ",
+      "saturation": "彩度",
+      "side": "ぼかし枠（ワイド画面）",
+      "aspect": "画面比率",
+      "aspectOriginal": "ゲーム本来",
+      "aspectStretch": "引き伸ばし（全画面）",
+      "scaling": "拡大方法",
+      "scalingFit": "ウィンドウに合わせる",
+      "scalingInteger": "整数倍",
+      "presets": {
+        "none": "なし",
+        "light": "軽いCRT",
+        "arcade": "アーケードCRT",
+        "tv": "古いテレビ",
+        "pixels": "くっきりドット",
+        "custom": "カスタム"
+      }
+    }
   },
   "controls": {
     "title": "操作設定",
@@ -317,7 +345,14 @@
     "skinNight": "夜のゲームセンター",
     "layout": "メニューのレイアウト",
     "layoutClassic": "クラシック（サイドバー）",
-    "layoutSf6": "格闘ゲーム風の横型（ベータ）"
+    "layoutSf6": "格闘ゲーム風の横型（ベータ）",
+    "comfort": "快適モード",
+    "comfortText": "太いスクロールバー、大きめの表示、右スティックでスクロール、ページをドラッグ。自動：ゲームモードで有効。",
+    "comfortModes": {
+      "auto": "自動",
+      "on": "オン",
+      "off": "オフ"
+    }
   },
   "updates": {
     "title": "アップデート",
@@ -493,5 +528,22 @@
     "details": "詳細",
     "back": "戻る",
     "tabs": "タブ"
+  },
+  "outrun": {
+    "title": "OutRun 2 対戦",
+    "text": "2〜4人のレース。各自のマシンで参加し、全員の準備ができたらホストが開始します。",
+    "create": "ルームを作成",
+    "join": "参加",
+    "leave": "退出",
+    "imReady": "準備完了",
+    "notReady": "準備を取り消す",
+    "ready": "準備OK",
+    "waiting": "待機中",
+    "start": "レース開始",
+    "racing": "レース中",
+    "host": "ホスト",
+    "noRooms": "開いているルームはありません。",
+    "delay": "遅延フレーム",
+    "delayHint": "レースが遅くなる場合は増やしてください。"
   }
 }

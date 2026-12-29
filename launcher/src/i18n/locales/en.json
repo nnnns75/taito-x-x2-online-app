@@ -157,7 +157,35 @@
     "packText": "{{size}} · installed {{when}}",
     "hereDevice": "This device",
     "developer": "Developer: {{name}}",
-    "released": "Released: {{date}}"
+    "released": "Released: {{date}}",
+    "video": {
+      "title": "Video effects (CRT)",
+      "text": "Applied to the game picture at the next launch.",
+      "preset": "Preset",
+      "curve": "Curved screen",
+      "scan": "Scanlines",
+      "mask": "Phosphor mask",
+      "vignette": "Vignette",
+      "bloom": "Glow",
+      "sharp": "Pixel sharpness",
+      "bright": "Brightness",
+      "saturation": "Saturation",
+      "side": "Blurred borders (wide screen)",
+      "aspect": "Picture shape",
+      "aspectOriginal": "Game's own",
+      "aspectStretch": "Stretched (full screen)",
+      "scaling": "Scaling",
+      "scalingFit": "Fit to window",
+      "scalingInteger": "Whole pixels",
+      "presets": {
+        "none": "None",
+        "light": "Light CRT",
+        "arcade": "Arcade CRT",
+        "tv": "Old television",
+        "pixels": "Sharp pixels",
+        "custom": "Custom"
+      }
+    }
   },
   "controls": {
     "title": "Controls",
@@ -319,7 +347,14 @@
     "skinNight": "Arcade at night",
     "layout": "Menu layout",
     "layoutClassic": "Classic (sidebar)",
-    "layoutSf6": "Horizontal, fighting-game style (beta)"
+    "layoutSf6": "Horizontal, fighting-game style (beta)",
+    "comfort": "Comfort mode",
+    "comfortText": "Thick scrollbar, larger interface, the right stick scrolls, drag the page. Automatic: on in Game Mode.",
+    "comfortModes": {
+      "auto": "Automatic",
+      "on": "On",
+      "off": "Off"
+    }
   },
   "updates": {
     "title": "Updates",
@@ -495,5 +530,22 @@
     "details": "Details",
     "back": "Back",
     "tabs": "Tabs"
+  },
+  "outrun": {
+    "title": "OutRun 2 multiplayer",
+    "text": "Races for 2 to 4 players, each on their own computer. The host starts when everyone is ready.",
+    "create": "Create a room",
+    "join": "Join",
+    "leave": "Leave",
+    "imReady": "I'm ready",
+    "notReady": "Not ready",
+    "ready": "Ready",
+    "waiting": "Waiting",
+    "start": "Start the race",
+    "racing": "racing",
+    "host": "host",
+    "noRooms": "No open room.",
+    "delay": "Frames of delay",
+    "delayHint": "Raise it if the race slows down."
   }
 }

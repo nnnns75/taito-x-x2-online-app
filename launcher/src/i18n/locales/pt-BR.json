@@ -158,7 +158,35 @@
     "packText": "{{size}} · instalado {{when}}",
     "hereDevice": "Este dispositivo",
     "developer": "Desenvolvedor: {{name}}",
-    "released": "Lançamento: {{date}}"
+    "released": "Lançamento: {{date}}",
+    "video": {
+      "title": "Efeitos de vídeo (CRT)",
+      "text": "Aplicados à imagem do jogo na próxima inicialização.",
+      "preset": "Predefinição",
+      "curve": "Tela curva",
+      "scan": "Linhas de varredura",
+      "mask": "Máscara de fósforo",
+      "vignette": "Vinheta",
+      "bloom": "Brilho difuso",
+      "sharp": "Nitidez dos pixels",
+      "bright": "Brilho",
+      "saturation": "Saturação",
+      "side": "Bordas desfocadas (tela larga)",
+      "aspect": "Formato da imagem",
+      "aspectOriginal": "Original do jogo",
+      "aspectStretch": "Esticado (tela cheia)",
+      "scaling": "Escala",
+      "scalingFit": "Ajustar à janela",
+      "scalingInteger": "Pixels inteiros",
+      "presets": {
+        "none": "Nenhum",
+        "light": "CRT leve",
+        "arcade": "CRT de fliperama",
+        "tv": "Televisão antiga",
+        "pixels": "Pixels nítidos",
+        "custom": "Personalizado"
+      }
+    }
   },
   "controls": {
     "title": "Controles",
@@ -321,7 +349,14 @@
     "skinNight": "Fliperama à noite",
     "layout": "Layout do menu",
     "layoutClassic": "Clássico (barra lateral)",
-    "layoutSf6": "Horizontal estilo jogo de luta (beta)"
+    "layoutSf6": "Horizontal estilo jogo de luta (beta)",
+    "comfort": "Modo conforto",
+    "comfortText": "Barra de rolagem grossa, interface maior, o analógico direito rola, arraste a página. Automático: ativo no Modo Jogo.",
+    "comfortModes": {
+      "auto": "Automático",
+      "on": "Ativado",
+      "off": "Desativado"
+    }
   },
   "updates": {
     "title": "Atualizações",
@@ -497,5 +532,22 @@
     "details": "Detalhes",
     "back": "Voltar",
     "tabs": "Abas"
+  },
+  "outrun": {
+    "title": "OutRun 2 multijogador",
+    "text": "Corridas de 2 a 4 jogadores, cada um no seu computador. O anfitrião começa quando todos estiverem prontos.",
+    "create": "Criar sala",
+    "join": "Entrar",
+    "leave": "Sair",
+    "imReady": "Estou pronto",
+    "notReady": "Não estou pronto",
+    "ready": "Pronto",
+    "waiting": "Aguardando",
+    "start": "Iniciar corrida",
+    "racing": "em corrida",
+    "host": "anfitrião",
+    "noRooms": "Nenhuma sala aberta.",
+    "delay": "Quadros de folga",
+    "delayHint": "Aumente se a corrida ficar lenta."
   }
 }

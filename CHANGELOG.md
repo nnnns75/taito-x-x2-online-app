@@ -7,6 +7,38 @@ Versions follow [semantic versioning](https://semver.org); before 1.0 a minor
 version may change how things work. Releases carry this project's code only:
 games are recompiled on your computer from your own files.
 
+## 10.1.0 - 2026-12-29 (nnnns75)
+
+Reprend tout le contenu de la 10.0.0 ci-dessous, qui n'a pas été publiée.
+
+### Mode confort (Steam Deck)
+- Barre de défilement épaisse, interface agrandie, stick droit pour défiler, page que l'on fait glisser.
+- Automatique en mode Jeu ; réglage dans À propos > Apparence > « Mode confort ».
+
+### Effets vidéo (CRT)
+- Vraie section « Effets vidéo (CRT) » sur la page des jeux, sous Linux et sous Windows : préréglages,
+  **écran bombé**, scanlines, masque, vignette, halo, netteté, luminosité, saturation, bords flous,
+  format et mise à l'échelle. Elle ne dépend plus de la bibliothèque de correctifs.
+- Neo-Geo et Hyper Neo-Geo 64 n'affichent que les réglages que leur émulateur sait reproduire.
+- Les curseurs se règlent à la manette avec gauche et droite.
+
+### Correctifs (Linux / Steam Deck)
+- Les paquets précédents embarquaient une bibliothèque de correctifs trop ancienne.
+- Conséquence : Rumble Fish 2 en ligne (blocage au chargement, décors différents) reçoit enfin son correctif.
+
+## 10.0.0 - 2026-12-27 (nnnns75)
+
+### OutRun 2 SP SDX (Sega Lindbergh)
+- Nouveau jeu : [OutRun-2-SP-SDX-Recomp](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp), intégré avec
+  l'accord de ses auteurs. Il se trouve dans la section « Autres ».
+- **Courses en ligne de 2 à 4 joueurs**, chacun sur sa machine : page En ligne > « OutRun 2 à plusieurs »
+  (créer un salon, rejoindre, se déclarer prêt ; l'hôte règle les images d'avance et lance la course).
+- Menus ralentis (un pas toutes les 200 ms) et réglages Steam Deck (720p, 60 images/s).
+- Le jeu se construit sur votre machine à partir de votre propre copie (SDX 1.003) avec le dossier
+  `outrun2/` du paquet : `installer.sh` sous Linux, `Build.cmd` puis `Start.exe` sous Windows.
+- En ligne, la pause est désactivée : on quitte une course avec « Arrêter » dans le launcher.
+- Essayé en local à 2 et 4 postes ; pas encore entre de vraies machines, et pas sur un vrai Windows.
+
 ## 0.9.7 - 2026-12-21 (nnnns75)
 
 ### Correctifs

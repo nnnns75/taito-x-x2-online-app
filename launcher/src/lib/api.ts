@@ -37,6 +37,7 @@ export const api = {
   replaysFolder: () => call<string>("replays_folder"),
   playReplay: (id: string) => call<void>("play_replay", { id }),
   deleteReplay: (id: string) => call<void>("delete_replay", { id }),
+  gameMode: () => call<boolean>("game_mode"),
   publicIp: () => call<{ ip: string; shared: boolean } | null>("public_ip"),
   /** x2-tailnet (the built-in Tailscale node): starting, running (with its address), error or missing. */
   tailnetStatus: () => call<{ state: "starting" | "running" | "error" | "missing"; ip?: string; error?: string }>("tailnet_status"),

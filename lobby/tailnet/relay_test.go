@@ -120,3 +120,27 @@ func TestRelayUDPSpectateur(t *testing.T) {
 		t.Fatal("un paquet de joueur d'un inconnu est arrivé au jeu")
 	}
 }
+
+// OutRun 2 à 4 : l'hôte n'a pas de pair unique ; chaque invité (paquets « OR2N ») a sa voie jusqu'au jeu.
+func TestRelayUDPInvitesOutRun(t *testing.T) {
+	game, local, remote, a, b := udp(t), udp(t), udp(t), udp(t), udp(t)
+	go RelayUDP(local, remote, func() net.Addr { return nil }, game.LocalAddr().(*net.UDPAddr))
+	a.WriteTo([]byte("OR2N-invite-a"), remote.LocalAddr())
+	got, fromA := recv(t, game)
+	if string(got) != "OR2N-invite-a" {
+		t.Fatalf("le jeu a reçu %q", got)
+	}
+	b.WriteTo([]byte("OR2N-invite-b"), remote.LocalAddr())
+	_, fromB := recv(t, game)
+	if fromA.String() == fromB.String() {
+		t.Fatal("le jeu ne distingue pas les deux invités")
+	}
+	game.WriteTo([]byte("pour a"), fromA)
+	game.WriteTo([]byte("pour b"), fromB)
+	if got, _ := recv(t, a); string(got) != "pour a" {
+		t.Fatalf("a a reçu %q", got)
+	}
+	if got, _ := recv(t, b); string(got) != "pour b" {
+		t.Fatalf("b a reçu %q", got)
+	}
+}

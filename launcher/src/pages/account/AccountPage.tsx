@@ -5,6 +5,7 @@ import { Button } from "@/components/ui";
 import { CastSetting } from "@/pages/account/CastSetting";
 import { DirectMatch } from "@/pages/account/DirectMatch";
 import { LoginForm } from "@/pages/account/LoginForm";
+import { OutRunRooms } from "@/pages/account/OutRunRooms";
 import { ProfileView } from "@/pages/account/ProfileView";
 import { useLobby } from "@/stores";
 
@@ -40,6 +41,7 @@ export function AccountPage() {
           ) : undefined
         }
       />
+      {me && !other && <OutRunRooms />}
       {me && !other && <LiveMatches />}
       {me && !other && <PlayersPanel />}
       <div>

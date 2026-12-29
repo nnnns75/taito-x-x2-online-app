@@ -1,3 +1,4 @@
+import { startComfort } from "@/lib/comfort";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ import { applyLayout, applySkin, storedLayout, storedSkin } from "@/stores/ui";
 document.documentElement.classList.add("dark");
 applySkin(storedSkin());
 applyLayout(storedLayout());
+startComfort();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
